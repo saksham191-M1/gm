@@ -1,0 +1,568 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Calendar,
+  CloudRain,
+  Crown,
+  Droplets,
+  Expand,
+  Magnet,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { asmrEngine } from './audio/asmrEngine';
+import { AdOverlay } from './components/AdOverlay';
+import { SanctuaryModal } from './components/SanctuaryModal';
+import {
+  activateMagnet,
+  boostRippleSize,
+  createBoard,
+  renderGameScene,
+  stepGame,
+  type GameMode,
+  type GameState,
+  type OrderTarget,
+} from './game/engine';
+import { DIORAMA_THEMES, RIPPLE_SKINS, hashDateSeed } from './game/themes';
+import type { AdPlacement } from './services/adService';
+import {
+  applyBoardCompletion,
+  getTodayDateKey,
+  hasActiveZenPass,
+  loadProgress,
+  recordZenPassAdWatch,
+  saveProgress,
+  shouldShowInterstitial,
+  type PlayerProgress,
+} from './state/progression';
+
+interface HudSnapshot {
+  tier: 1 | 2 | 3;
+  collected: number;
+  total: number;
+  orders: OrderTarget[];
+  magnetRemainingSec: number;
+  completed: boolean;
+}
+
+export function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gameRef = useRef<GameState | null>(null);
+  const keysRef = useRef<Set<string>>(new Set());
+
+  const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
+  const [mode, setMode] = useState<GameMode>('zen');
+  const [isDailyBoard, setIsDailyBoard] = useState(false);
+
+  const [hud, setHud] = useState<HudSnapshot>({
+    tier: 1,
+    collected: 0,
+    total: 34,
+    orders: [],
+    magnetRemainingSec: 0,
+    completed: false,
+  });
+
+  const [showSoundMenu, setShowSoundMenu] = useState(false);
+  const [sanctuaryTab, setSanctuaryTab] = useState<'themes' | 'skins' | 'zenpass' | 'journal' | null>(null);
+  const [activeAd, setActiveAd] = useState<AdPlacement | null>(null);
+  const [lastAwarded, setLastAwarded] = useState(0);
+  const [doubledThisBoard, setDoubledThisBoard] = useState(false);
+
+  const activeTheme =
+    DIORAMA_THEMES.find((t) => t.id === progress.activeThemeId) ?? DIORAMA_THEMES[0];
+  const activeSkin =
+    RIPPLE_SKINS.find((s) => s.id === progress.activeSkinId) ?? RIPPLE_SKINS[0];
+
+  useEffect(() => {
+    saveProgress(progress);
+  }, [progress]);
+
+  useEffect(() => {
+    asmrEngine.setSfxVolume(progress.sfxVolume);
+    asmrEngine.setAmbient(progress.ambientEnabled);
+  }, [progress.sfxVolume, progress.ambientEnabled]);
+
+  const syncHudFromState = useCallback((state: GameState) => {
+    const magnetRemainingSec = Math.max(
+      0,
+      Math.ceil((state.ripple.magnetUntil - performance.now()) / 1000)
+    );
+    setHud({
+      tier: state.ripple.tier,
+      collected: state.collectedCount,
+      total: state.totalCollectible,
+      orders: state.orders.map((o) => ({ ...o })),
+      magnetRemainingSec,
+      completed: state.completed,
+    });
+  }, []);
+
+  const startBoard = useCallback(
+    (nextMode: GameMode, daily = false, themeOverrideId?: string) => {
+      const canvas = canvasRef.current;
+      const w = canvas ? canvas.clientWidth : window.innerWidth;
+      const h = canvas ? canvas.clientHeight : window.innerHeight;
+      const theme =
+        DIORAMA_THEMES.find((t) => t.id === (themeOverrideId ?? progress.activeThemeId)) ??
+        DIORAMA_THEMES[0];
+
+      const seed = daily ? hashDateSeed(getTodayDateKey()) : undefined;
+      const board = createBoard(theme, nextMode, w, h, { seed, isDaily: daily });
+      gameRef.current = board;
+      setMode(nextMode);
+      setIsDailyBoard(daily);
+      setDoubledThisBoard(false);
+      setLastAwarded(0);
+      syncHudFromState(board);
+    },
+    [progress.activeThemeId, syncHudFromState]
+  );
+
+  // Initialize board & resize listener
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const handleResize = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      const ctx = canvas.getContext('2d');
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (gameRef.current) {
+        gameRef.current.width = w;
+        gameRef.current.height = h;
+      }
+    };
+
+    handleResize();
+    startBoard('zen', false);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keyboard support (WASD / Arrows)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => keysRef.current.add(e.key.toLowerCase());
+    const onKeyUp = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
+
+  // Main 60fps loop
+  useEffect(() => {
+    let rafId = 0;
+    let lastTime = performance.now();
+    let hudTick = 0;
+
+    const loop = (now: number) => {
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+
+      const state = gameRef.current;
+      const canvas = canvasRef.current;
+      if (state && canvas) {
+        // Keyboard target nudging
+        const keys = keysRef.current;
+        const speed = 340 * Math.min(0.05, dt);
+        if (keys.has('arrowup') || keys.has('w')) state.ripple.ty -= speed;
+        if (keys.has('arrowdown') || keys.has('s')) state.ripple.ty += speed;
+        if (keys.has('arrowleft') || keys.has('a')) state.ripple.tx -= speed;
+        if (keys.has('arrowright') || keys.has('d')) state.ripple.tx += speed;
+
+        if (!activeAd && !sanctuaryTab) {
+          stepGame(state, dt, now, {
+            onCollect: (tpl) => {
+              asmrEngine.playCollect(tpl.material);
+              setProgress((prev) =>
+                prev.discoveredItems.includes(tpl.id)
+                  ? prev
+                  : { ...prev, discoveredItems: [...prev.discoveredItems, tpl.id] }
+              );
+              syncHudFromState(state);
+            },
+            onBounce: () => asmrEngine.playBounce(),
+            onLevelUp: () => {
+              asmrEngine.playLevelUp();
+              syncHudFromState(state);
+            },
+            onComplete: () => {
+              asmrEngine.playBoardClear();
+              const base = state.isDaily ? 45 : state.mode === 'orders' ? 35 : 25;
+              setProgress((prev) => {
+                const { next, awarded } = applyBoardCompletion(prev, {
+                  baseDewdrops: base,
+                  isDaily: state.isDaily,
+                  todayKey: getTodayDateKey(),
+                });
+                setLastAwarded(awarded);
+                return next;
+              });
+              syncHudFromState(state);
+            },
+          });
+        }
+
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          renderGameScene(ctx, state, activeTheme, activeSkin, now / 1000);
+        }
+
+        hudTick += dt;
+        if (hudTick > 0.25) {
+          hudTick = 0;
+          if (state.ripple.magnetUntil > now) {
+            syncHudFromState(state);
+          }
+        }
+      }
+
+      rafId = requestAnimationFrame(loop);
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [activeAd, activeSkin, activeTheme, sanctuaryTab, syncHudFromState]);
+
+  const handlePointer = (clientX: number, clientY: number) => {
+    asmrEngine.unlock();
+    if (gameRef.current && !activeAd && !sanctuaryTab) {
+      gameRef.current.ripple.tx = clientX;
+      gameRef.current.ripple.ty = clientY;
+    }
+  };
+
+  const handleAdFinished = useCallback(() => {
+    const placement = activeAd;
+    setActiveAd(null);
+    if (!placement) return;
+
+    if (placement === 'zen-pass-credential') {
+      setProgress((prev) => recordZenPassAdWatch(prev));
+      asmrEngine.playLevelUp();
+    } else if (placement === 'double-dewdrops') {
+      if (!doubledThisBoard && lastAwarded > 0) {
+        setProgress((prev) => ({ ...prev, dewdrops: prev.dewdrops + lastAwarded }));
+        setLastAwarded((v) => v * 2);
+        setDoubledThisBoard(true);
+        asmrEngine.playLevelUp();
+      }
+    } else if (placement === 'magnet-boost' && gameRef.current) {
+      activateMagnet(gameRef.current, 15000);
+      syncHudFromState(gameRef.current);
+      asmrEngine.playLevelUp();
+    } else if (placement === 'size-boost' && gameRef.current) {
+      boostRippleSize(gameRef.current, () => asmrEngine.playLevelUp());
+      syncHudFromState(gameRef.current);
+    } else if (placement === 'post-board-interstitial') {
+      startBoard(mode, false);
+    }
+  }, [activeAd, doubledThisBoard, lastAwarded, mode, startBoard, syncHudFromState]);
+
+  const handleNextBoard = () => {
+    if (shouldShowInterstitial(progress)) {
+      setActiveAd('post-board-interstitial');
+    } else {
+      startBoard(mode, false);
+    }
+  };
+
+  const zenPassActive = hasActiveZenPass(progress);
+
+  return (
+    <div className="relative h-full w-full overflow-hidden font-sans text-slate-800">
+      {/* 2.5D Interactive Canvas */}
+      <canvas
+        ref={canvasRef}
+        onPointerMove={(e) => handlePointer(e.clientX, e.clientY)}
+        onPointerDown={(e) => handlePointer(e.clientX, e.clientY)}
+        className="block h-full w-full cursor-none touch-none"
+      />
+
+      {/* Top Glassmorphic HUD */}
+      <div className="pointer-events-none fixed top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2">
+        {/* Mode & Daily */}
+        <div className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-white/75 backdrop-blur-md p-1 shadow-md border border-white/80">
+          <button
+            onClick={() => startBoard('zen', false)}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+              mode === 'zen' && !isDailyBoard
+                ? 'bg-teal-600 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-white/80'
+            }`}
+          >
+            Zen Flow
+          </button>
+          <button
+            onClick={() => startBoard('orders', false)}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+              mode === 'orders' && !isDailyBoard
+                ? 'bg-teal-600 text-white shadow-sm'
+                : 'text-slate-600 hover:bg-white/80'
+            }`}
+          >
+            Mindful Orders
+          </button>
+          <button
+            onClick={() => startBoard('orders', true)}
+            className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+              isDailyBoard
+                ? 'bg-amber-500 text-white shadow-sm'
+                : 'text-amber-700 hover:bg-amber-50'
+            }`}
+            title="Daily Mindful Board"
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            Daily {progress.dailyStreak > 0 ? `· ${progress.dailyStreak}d` : ''}
+          </button>
+        </div>
+
+        {/* Center Progress / Orders */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full bg-white/75 backdrop-blur-md px-4 py-1.5 shadow-md border border-white/80">
+          <span className="text-xs font-semibold text-teal-800">
+            Tier {hud.tier}
+          </span>
+          <span className="text-slate-300">|</span>
+          {mode === 'zen' ? (
+            <span className="text-xs font-medium text-slate-700">
+              {hud.collected} / {hud.total} collected
+            </span>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              {hud.orders.map((o) => {
+                const done = o.collected >= o.needed;
+                return (
+                  <span
+                    key={o.templateId}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                      done ? 'bg-emerald-100 text-emerald-800 line-through' : 'bg-white/90 text-slate-700'
+                    }`}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-black/10"
+                      style={{ backgroundColor: o.color }}
+                    />
+                    {o.collected}/{o.needed} {o.label}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Right Controls */}
+        <div className="pointer-events-auto relative flex items-center gap-1.5">
+          <button
+            onClick={() => setSanctuaryTab('themes')}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/75 backdrop-blur-md px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-md border border-white/80 hover:bg-white transition"
+          >
+            <Droplets className="w-3.5 h-3.5 text-teal-600" />
+            {progress.dewdrops}
+          </button>
+
+          <button
+            onClick={() => setSanctuaryTab('zenpass')}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold shadow-md border transition ${
+              zenPassActive
+                ? 'bg-emerald-600 text-white border-emerald-500'
+                : 'bg-white/75 backdrop-blur-md text-amber-700 border-white/80 hover:bg-white'
+            }`}
+          >
+            <Crown className="w-3.5 h-3.5" />
+            {zenPassActive ? 'Zen Pass Active' : 'Free Zen Pass'}
+          </button>
+
+          <button
+            onClick={() => setSanctuaryTab('themes')}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/75 backdrop-blur-md px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-md border border-white/80 hover:bg-white transition"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+            Sanctuary
+          </button>
+
+          <button
+            onClick={() => setShowSoundMenu((s) => !s)}
+            className="rounded-full bg-white/75 backdrop-blur-md p-2 text-slate-700 shadow-md border border-white/80 hover:bg-white transition"
+            aria-label="Sound Mixer"
+          >
+            {progress.sfxVolume > 0 ? (
+              <Volume2 className="w-4 h-4 text-teal-700" />
+            ) : (
+              <VolumeX className="w-4 h-4 text-slate-400" />
+            )}
+          </button>
+
+          {showSoundMenu && (
+            <div className="absolute right-0 top-12 w-60 rounded-2xl bg-white/92 backdrop-blur-xl p-4 shadow-xl border border-white space-y-3">
+              <div>
+                <div className="flex justify-between text-xs font-semibold text-slate-700 mb-1">
+                  <span>ASMR Chimes</span>
+                  <span>{Math.round(progress.sfxVolume * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={progress.sfxVolume}
+                  onChange={(e) =>
+                    setProgress((p) => ({ ...p, sfxVolume: parseFloat(e.target.value) }))
+                  }
+                  className="w-full accent-teal-600"
+                />
+              </div>
+              <button
+                onClick={() =>
+                  setProgress((p) => ({ ...p, ambientEnabled: !p.ambientEnabled }))
+                }
+                className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  progress.ambientEnabled
+                    ? 'bg-teal-600 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <CloudRain className="w-3.5 h-3.5" />
+                  Ambient Soft Rain
+                </span>
+                <span>{progress.ambientEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Cozy Boosts (Mindful Orders) */}
+      {mode === 'orders' && !hud.completed && (
+        <div className="fixed bottom-4 right-4 z-20 flex items-center gap-2">
+          <button
+            onClick={() => setActiveAd('magnet-boost')}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-md px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-lg border border-white hover:bg-white transition"
+          >
+            <Magnet className="w-4 h-4 text-teal-600" />
+            {hud.magnetRemainingSec > 0
+              ? `Magnet ${hud.magnetRemainingSec}s`
+              : 'Magnet Breeze (Ad)'}
+          </button>
+          {hud.tier < 3 && (
+            <button
+              onClick={() => setActiveAd('size-boost')}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-md px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-lg border border-white hover:bg-white transition"
+            >
+              <Expand className="w-4 h-4 text-amber-600" />
+              Size Up (Ad)
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Subtle Bottom-Left Reset */}
+      {!hud.completed && (
+        <div className="fixed bottom-4 left-4 z-20 flex items-center gap-2">
+          <button
+            onClick={() => startBoard(mode, isDailyBoard)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white/75 backdrop-blur-md px-3.5 py-2 text-xs font-semibold text-slate-600 shadow-md border border-white/80 hover:bg-white transition"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            New Board
+          </button>
+        </div>
+      )}
+
+      {/* Board Complete Celebration */}
+      {hud.completed && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/25 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white/92 backdrop-blur-xl p-6 text-center shadow-2xl border border-white">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-50 text-teal-600">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <h2 className="text-xl font-bold text-slate-900">
+              {isDailyBoard ? 'Daily Mindful Clear!' : 'Serene Clear'}
+            </h2>
+            <p className="mt-1 text-sm text-slate-600">
+              Dr. Hathi enjoyed{' '}
+              <span className="font-semibold text-amber-700">+{lastAwarded} Treats</span>
+              {zenPassActive ? ' (2× Zen Pass)' : ''}.
+            </p>
+
+            <div className="mt-5 space-y-2.5">
+              {!zenPassActive && !doubledThisBoard && (
+                <button
+                  onClick={() => setActiveAd('double-dewdrops')}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-600 transition shadow-sm"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  Watch Ad for 2× Treats (+{lastAwarded})
+                </button>
+              )}
+
+              <button
+                onClick={handleNextBoard}
+                className="w-full rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-700 transition shadow-sm"
+              >
+                Next Board
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sanctuary Drawer / Modal */}
+      {sanctuaryTab && (
+        <SanctuaryModal
+          progress={progress}
+          initialTab={sanctuaryTab}
+          onClose={() => setSanctuaryTab(null)}
+          onSelectTheme={(id) => {
+            setProgress((p) => ({ ...p, activeThemeId: id }));
+            setSanctuaryTab(null);
+            startBoard(mode, false, id);
+          }}
+          onUnlockTheme={(id, cost) => {
+            setProgress((p) => {
+              if (p.dewdrops < cost || p.unlockedThemes.includes(id)) return p;
+              return {
+                ...p,
+                dewdrops: p.dewdrops - cost,
+                unlockedThemes: [...p.unlockedThemes, id],
+                activeThemeId: id,
+              };
+            });
+            startBoard(mode, false, id);
+          }}
+          onSelectSkin={(id) => setProgress((p) => ({ ...p, activeSkinId: id }))}
+          onUnlockSkin={(id, cost) => {
+            setProgress((p) => {
+              if (p.dewdrops < cost || p.unlockedSkins.includes(id)) return p;
+              return {
+                ...p,
+                dewdrops: p.dewdrops - cost,
+                unlockedSkins: [...p.unlockedSkins, id],
+                activeSkinId: id,
+              };
+            });
+          }}
+          onWatchZenPassAd={() => setActiveAd('zen-pass-credential')}
+          onInstantBuyZenPass={() => {
+            setProgress((p) => ({ ...p, zenPassPermanent: true }));
+            asmrEngine.playBoardClear();
+          }}
+        />
+      )}
+
+      {/* Rewarded / Interstitial Ad Simulation Overlay */}
+      {activeAd && <AdOverlay placement={activeAd} onFinish={handleAdFinished} />}
+    </div>
+  );
+}
+
+export default App;
