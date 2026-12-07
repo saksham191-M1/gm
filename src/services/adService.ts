@@ -3,6 +3,7 @@ export type AdPlacement =
   | 'double-dewdrops'
   | 'magnet-boost'
   | 'size-boost'
+  | 'resume-arcade'
   | 'post-board-interstitial';
 
 export interface AdRequest {
@@ -30,7 +31,12 @@ export const AD_DESCRIPTIONS: Record<AdPlacement, Omit<AdRequest, 'placement'>> 
   },
   'size-boost': {
     title: 'Ripple Bloom (+1 Tier)',
-    subtitle: 'Sponsor message — expanding your singing-bowl ripple',
+    subtitle: 'Sponsor message — expanding Dr. Hathi',
+    durationSec: 3,
+  },
+  'resume-arcade': {
+    title: 'Second Chance (+2 Hearts)',
+    subtitle: 'Sponsor message — resume your feast with your current score!',
     durationSec: 3,
   },
   'post-board-interstitial': {

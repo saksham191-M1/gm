@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { canCollectBySize, createBoard } from './engine';
+import {
+  AVOID_HAZARD_TEMPLATE,
+  canCollectBySize,
+  createBoard,
+  resumeArcadeAfterAd,
+  stepGame,
+} from './engine';
 import { DIORAMA_THEMES, hashDateSeed } from './themes';
 import {
   ZEN_PASS_24H_ADS,
@@ -60,5 +66,38 @@ describe('Zen Ripple core logic', () => {
       todayKey: '2026-12-08',
     });
     expect(awarded).toBe(50);
+  });
+
+  it('cuts hearts on hazard collision in arcade mode and resumes after ad', () => {
+    const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600);
+    state.hearts = 1;
+    state.items.push({
+      uid: 999,
+      template: AVOID_HAZARD_TEMPLATE,
+      x: state.ripple.x,
+      y: state.ripple.y,
+      vx: 0,
+      vy: 0,
+      scale: 1,
+      rotation: 0,
+      wobble: 0,
+      collecting: false,
+      bounceCooldown: 0,
+      isHazard: true,
+    });
+
+    stepGame(state, 0.016, 1000, {
+      onCollect: () => {},
+      onBounce: () => {},
+      onLevelUp: () => {},
+      onComplete: () => {},
+    });
+
+    expect(state.hearts).toBe(0);
+    expect(state.outOfChances).toBe(true);
+
+    resumeArcadeAfterAd(state);
+    expect(state.hearts).toBe(2);
+    expect(state.outOfChances).toBe(false);
   });
 });

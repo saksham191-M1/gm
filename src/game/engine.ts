@@ -11,7 +11,18 @@ if (typeof window !== 'undefined' && typeof Image !== 'undefined') {
   hathiImage.src = '/dr-hathi.jpg';
 }
 
-export type GameMode = 'zen' | 'orders';
+export type GameMode = 'arcade' | 'zen' | 'orders';
+
+export const AVOID_HAZARD_TEMPLATE: ItemTemplate = {
+  id: 'bitter-karela',
+  label: 'Bitter Karela',
+  tier: 1,
+  radius: 17,
+  color: '#15803d',
+  accent: '#ef4444',
+  material: 'wood',
+  shape: 'petal',
+};
 
 export interface BoardItem {
   uid: number;
@@ -25,6 +36,7 @@ export interface BoardItem {
   wobble: number;
   collecting: boolean;
   bounceCooldown: number;
+  isHazard?: boolean;
 }
 
 export interface OrderTarget {
@@ -83,6 +95,16 @@ export interface GameState {
   totalCollectible: number;
   completed: boolean;
   isDaily: boolean;
+  score: number;
+  hearts: number;
+  maxHearts: number;
+  outOfChances: boolean;
+  avoidLabel: string;
+  spawnTimer: number;
+  nextUid: number;
+  hurtTimer: number;
+  memeBubbleTimer: number;
+  themeItems: ItemTemplate[];
 }
 
 export interface StepCallbacks {
@@ -90,6 +112,8 @@ export interface StepCallbacks {
   onBounce: () => void;
   onLevelUp: (newTier: 1 | 2 | 3) => void;
   onComplete: () => void;
+  onHitHazard?: () => void;
+  onOutOfChances?: () => void;
 }
 
 const TIER_RADII: Record<1 | 2 | 3, number> = {
@@ -119,9 +143,11 @@ export function createBoard(
   const tier3 = theme.items.filter((i) => i.tier === 3);
 
   const spawnList: ItemTemplate[] = [];
-  for (let i = 0; i < 18; i++) spawnList.push(tier1[i % tier1.length]);
-  for (let i = 0; i < 10; i++) spawnList.push(tier2[i % tier2.length]);
-  for (let i = 0; i < 6; i++) spawnList.push(tier3[i % tier3.length]);
+  if (mode !== 'arcade') {
+    for (let i = 0; i < 18; i++) spawnList.push(tier1[i % tier1.length]);
+    for (let i = 0; i < 10; i++) spawnList.push(tier2[i % tier2.length]);
+    for (let i = 0; i < 6; i++) spawnList.push(tier3[i % tier3.length]);
+  }
 
   const items: BoardItem[] = [];
   let uid = 1;
@@ -197,9 +223,9 @@ export function createBoard(
     mode,
     ripple: {
       x: cx,
-      y: cy,
+      y: mode === 'arcade' ? Math.max(120, height - 110) : cy,
       tx: cx,
-      ty: cy,
+      ty: mode === 'arcade' ? Math.max(120, height - 110) : cy,
       radius: TIER_RADII[1],
       targetRadius: TIER_RADII[1],
       tier: 1,
@@ -218,7 +244,27 @@ export function createBoard(
     totalCollectible,
     completed: false,
     isDaily: Boolean(options?.isDaily),
+    score: 0,
+    hearts: 3,
+    maxHearts: 3,
+    outOfChances: false,
+    avoidLabel: AVOID_HAZARD_TEMPLATE.label,
+    spawnTimer: 0.25,
+    nextUid: uid,
+    hurtTimer: 0,
+    memeBubbleTimer: 0,
+    themeItems: theme.items,
   };
+}
+
+export function resumeArcadeAfterAd(state: GameState): void {
+  state.hearts = 2;
+  state.outOfChances = false;
+  state.hurtTimer = 0;
+  // Clear hazards near Dr. Hathi so resuming is always fair
+  state.items = state.items.filter(
+    (it) => !it.isHazard || Math.hypot(it.x - state.ripple.x, it.y - state.ripple.y) > 160
+  );
 }
 
 export function boostRippleSize(state: GameState, onLevelUp?: (tier: 1 | 2 | 3) => void): void {
@@ -245,7 +291,7 @@ function isOrderTargetNeeded(state: GameState, templateId: string): boolean {
 }
 
 export function stepGame(state: GameState, dt: number, now: number, cb: StepCallbacks): void {
-  if (state.completed) return;
+  if (state.completed || state.outOfChances) return;
 
   const { ripple } = state;
   const clampedDt = Math.min(0.05, dt);
@@ -260,6 +306,42 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
   ripple.radius += (ripple.targetRadius - ripple.radius) * Math.min(1, clampedDt * 10);
   if (ripple.levelPulse > 0) ripple.levelPulse = Math.max(0, ripple.levelPulse - clampedDt * 1.8);
   if (ripple.chewTimer > 0) ripple.chewTimer = Math.max(0, ripple.chewTimer - clampedDt);
+  if (state.hurtTimer > 0) state.hurtTimer = Math.max(0, state.hurtTimer - clampedDt);
+  if (state.memeBubbleTimer > 0) state.memeBubbleTimer = Math.max(0, state.memeBubbleTimer - clampedDt);
+
+  // Arcade mode: spawn falling food & blocking hazard items with gradually increasing speed
+  if (state.mode === 'arcade') {
+    state.spawnTimer -= clampedDt;
+    if (state.spawnTimer <= 0) {
+      const fallSpeed = 115 + Math.min(270, state.score * 0.42);
+      const spawnInterval = Math.max(0.28, 0.72 - state.score * 0.00075);
+      state.spawnTimer = spawnInterval * (0.8 + Math.random() * 0.4);
+
+      const isHazard = Math.random() < 0.22;
+      const eligibleFoods = state.themeItems.filter(
+        (t) => t.tier <= ripple.tier || canCollectBySize(t.radius, ripple.radius)
+      );
+      const pool = eligibleFoods.length > 0 ? eligibleFoods : state.themeItems;
+      const tpl = isHazard
+        ? AVOID_HAZARD_TEMPLATE
+        : pool[Math.floor(Math.random() * pool.length)];
+
+      state.items.push({
+        uid: state.nextUid++,
+        template: tpl,
+        x: 36 + Math.random() * Math.max(40, state.width - 72),
+        y: -28,
+        vx: (Math.random() - 0.5) * 32,
+        vy: fallSpeed * (0.9 + Math.random() * 0.25),
+        scale: 1,
+        rotation: Math.random() * Math.PI * 2,
+        wobble: 0,
+        collecting: false,
+        bounceCooldown: 0,
+        isHazard,
+      });
+    }
+  }
 
   const magnetActive = ripple.magnetUntil > now;
   let anyCollecting = false;
@@ -276,16 +358,59 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
 
     if (item.collecting) {
       anyCollecting = true;
-      const pull = 340 * clampedDt;
+      const pull = 360 * clampedDt;
       const angle = Math.atan2(dy, dx) + 0.35;
       item.x += Math.cos(angle) * pull;
       item.y += Math.sin(angle) * pull;
-      item.scale = Math.max(0, item.scale - clampedDt * 4.8);
+      item.scale = Math.max(0, item.scale - clampedDt * 5.2);
       item.rotation += clampedDt * 6;
 
-      if (dist < ripple.radius * 0.32 || item.scale <= 0.12) {
+      if (dist < ripple.radius * 0.34 || item.scale <= 0.12) {
         state.items.splice(i, 1);
         finalizeCollect(state, item, cb);
+      }
+      continue;
+    }
+
+    if (state.mode === 'arcade') {
+      item.x += item.vx * clampedDt;
+      item.y += item.vy * clampedDt;
+      item.rotation += clampedDt * 1.4;
+      if (item.x < 24 || item.x > state.width - 24) item.vx *= -1;
+      if (item.y > state.height + 40) {
+        state.items.splice(i, 1);
+        continue;
+      }
+
+      if (magnetActive && !item.isHazard && dist < 240) {
+        item.x += (dx / dist) * 180 * clampedDt;
+      }
+
+      if (item.isHazard) {
+        if (dist < ripple.radius * 0.85 + item.template.radius * 0.6) {
+          state.items.splice(i, 1);
+          state.hearts = Math.max(0, state.hearts - 1);
+          state.hurtTimer = 0.5;
+          state.rings.push({
+            x: ripple.x,
+            y: ripple.y,
+            radius: ripple.radius * 0.8,
+            maxRadius: ripple.radius + 52,
+            alpha: 0.9,
+            color: '#ef4444',
+          });
+          cb.onHitHazard?.();
+          if (state.hearts <= 0) {
+            state.outOfChances = true;
+            cb.onOutOfChances?.();
+          }
+        }
+        continue;
+      }
+
+      if (dist < ripple.radius * 1.08) {
+        item.collecting = true;
+        anyCollecting = true;
       }
       continue;
     }
@@ -387,6 +512,13 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
   }
 
   state.collectedCount += 1;
+  if (state.mode === 'arcade') {
+    const prevBucket = Math.floor(state.score / 100);
+    state.score += 10 * item.template.tier;
+    if (Math.floor(state.score / 100) > prevBucket) {
+      state.memeBubbleTimer = 1.6;
+    }
+  }
   cb.onCollect(item.template);
 
   if (state.mode === 'orders') {
@@ -401,14 +533,16 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
     boostRippleSize(state, cb.onLevelUp);
   }
 
-  const isDone =
-    state.mode === 'zen'
-      ? state.items.length === 0
-      : state.orders.every((o) => o.collected >= o.needed);
+  if (state.mode !== 'arcade') {
+    const isDone =
+      state.mode === 'zen'
+        ? state.items.length === 0
+        : state.orders.every((o) => o.collected >= o.needed);
 
-  if (isDone && !state.completed) {
-    state.completed = true;
-    cb.onComplete();
+    if (isDone && !state.completed) {
+      state.completed = true;
+      cb.onComplete();
+    }
   }
 }
 
@@ -457,7 +591,7 @@ export function renderGameScene(
 
   // Draw Dr. Hathi or Ripple cursor on top so face is always crisp and expressive
   if (skin.isHathi) {
-    drawHathiCursor(ctx, state.ripple, skin, time);
+    drawHathiCursor(ctx, state.ripple, skin, time, state.hurtTimer, state.memeBubbleTimer);
   } else {
     drawClassicRipple(ctx, state.ripple, skin, time);
   }
@@ -524,7 +658,9 @@ function drawHathiCursor(
   ctx: CanvasRenderingContext2D,
   ripple: RippleState,
   skin: RippleSkin,
-  time: number
+  time: number,
+  hurtTimer = 0,
+  memeBubbleTimer = 0
 ): void {
   const { x, y, radius, mouthOpen, chewTimer, levelPulse } = ripple;
   const magnetOn = ripple.magnetUntil > performance.now();
@@ -587,12 +723,64 @@ function drawHathiCursor(
     ctx.fillRect(-r, -r, r * 2, r * 2);
     ctx.restore();
 
-    // Outer glowing rim
-    ctx.strokeStyle = skin.glowColor;
-    ctx.lineWidth = 3.5 + levelPulse * 3;
+    // Iconic Dr. Hathi character outfit collar + suspenders + stethoscope framing the bottom rim
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0.25 * Math.PI, 0.75 * Math.PI);
+    ctx.lineWidth = Math.max(5, r * 0.16);
+    ctx.strokeStyle = '#0e7490'; // Iconic teal shirt collar
+    ctx.stroke();
+
+    // Brown suspenders straps
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = Math.max(3, r * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.42, r * 0.72);
+    ctx.lineTo(-r * 0.34, r * 0.94);
+    ctx.moveTo(r * 0.42, r * 0.72);
+    ctx.lineTo(r * 0.34, r * 0.94);
+    ctx.stroke();
+
+    // Stethoscope tube & chest piece
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = Math.max(2, r * 0.06);
+    ctx.beginPath();
+    ctx.arc(0, r * 0.15, r * 0.78, 0.33 * Math.PI, 0.67 * Math.PI);
+    ctx.stroke();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(0, r * 0.94, Math.max(3.5, r * 0.1), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Outer glowing rim (flashes red on hazard hit)
+    ctx.strokeStyle = hurtTimer > 0 ? '#ef4444' : skin.glowColor;
+    ctx.lineWidth = 3.5 + levelPulse * 3 + (hurtTimer > 0 ? 3 : 0);
     ctx.beginPath();
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.stroke();
+
+    // "Sahi Baat Hai!" meme speech bubble on score milestones
+    if (memeBubbleTimer > 0) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, memeBubbleTimer * 1.5);
+      const bx = 0;
+      const by = -r - 22;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx - 52, by - 14, 104, 24, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#92400e';
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Sahi Baat Hai!', bx, by - 2);
+      ctx.restore();
+    }
 
     // Optional Chef or Royal Hat
     if (skin.hatColor) {
@@ -800,6 +988,46 @@ function drawFoodItem(
 
   if (lockedBySize) {
     ctx.globalAlpha = 0.88;
+  }
+
+  if (item.isHazard) {
+    // Red warning aura around the blocking food item ("Bitter Karela")
+    ctx.save();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 5 + Math.sin(time * 8) * 1.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#15803d';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 1.05, r * 0.56, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ridges on Bitter Karela
+    ctx.fillStyle = '#166534';
+    for (let k = -2; k <= 2; k++) {
+      ctx.beginPath();
+      ctx.arc(k * r * 0.32, 0, r * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Small red X badge
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(r * 0.65, -r * 0.65, r * 0.36, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(r * 0.52, -r * 0.78);
+    ctx.lineTo(r * 0.78, -r * 0.52);
+    ctx.moveTo(r * 0.78, -r * 0.78);
+    ctx.lineTo(r * 0.52, -r * 0.52);
+    ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+    return;
   }
 
   switch (template.shape) {

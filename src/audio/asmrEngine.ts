@@ -302,6 +302,31 @@ class AsmrAudioEngine {
     osc.stop(now + 0.18);
   }
 
+  public playHurt(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || this.sfxVolume <= 0.01) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.linearRampToValueAtTime(110, now + 0.28);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 600;
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.32);
+  }
+
   public playLevelUp(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || this.sfxVolume <= 0.01) return;
