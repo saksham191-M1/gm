@@ -13,6 +13,7 @@ export interface PlayerProgress {
   zenPassPermanent: boolean;
   sfxVolume: number;
   ambientEnabled: boolean;
+  bgmEnabled: boolean;
 }
 
 const STORAGE_KEY = 'zen-ripple-progress-v2';
@@ -37,6 +38,7 @@ export function getDefaultProgress(): PlayerProgress {
     zenPassPermanent: false,
     sfxVolume: 0.75,
     ambientEnabled: false,
+    bgmEnabled: true,
   };
 }
 

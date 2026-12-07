@@ -83,7 +83,8 @@ export function App() {
   useEffect(() => {
     asmrEngine.setSfxVolume(progress.sfxVolume);
     asmrEngine.setAmbient(progress.ambientEnabled);
-  }, [progress.sfxVolume, progress.ambientEnabled]);
+    asmrEngine.setBgm(progress.bgmEnabled);
+  }, [progress.sfxVolume, progress.ambientEnabled, progress.bgmEnabled]);
 
   const syncHudFromState = useCallback((state: GameState) => {
     const magnetRemainingSec = Math.max(
@@ -420,6 +421,22 @@ export function App() {
                   className="w-full accent-teal-600"
                 />
               </div>
+              <button
+                onClick={() =>
+                  setProgress((p) => ({ ...p, bgmEnabled: !p.bgmEnabled }))
+                }
+                className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  progress.bgmEnabled
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Dr. Hathi Theme BGM
+                </span>
+                <span>{progress.bgmEnabled ? 'ON' : 'OFF'}</span>
+              </button>
               <button
                 onClick={() =>
                   setProgress((p) => ({ ...p, ambientEnabled: !p.ambientEnabled }))

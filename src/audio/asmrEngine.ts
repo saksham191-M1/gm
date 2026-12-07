@@ -2,15 +2,24 @@ export type MaterialSound = 'soft' | 'wood' | 'ceramic' | 'crystal';
 
 const PENTATONIC_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
 
+// Playful comical tuba/brass oompah + bouncy melody inspired by Dr. Hathi's lighthearted theme
+const BGM_BASS_HZ = [116.54, 174.61, 116.54, 174.61, 130.81, 174.61, 130.81, 174.61];
+const BGM_LEAD_HZ = [349.23, 0, 392.0, 440.0, 466.16, 440.0, 392.0, 349.23];
+
 class AsmrAudioEngine {
   private ctx: AudioContext | null = null;
   private sfxGain: GainNode | null = null;
   private ambientGain: GainNode | null = null;
+  private bgmGain: GainNode | null = null;
   private ambientSource: AudioBufferSourceNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
+  private bgmTimer: number | null = null;
+  private bgmStep = 0;
 
-  private sfxVolume = 0.7;
+  private sfxVolume = 0.75;
   private ambientVolume = 0.35;
   private ambientEnabled = false;
+  private bgmEnabled = true;
 
   private noteIndex = 0;
   private lastCollectAt = 0;
@@ -18,7 +27,9 @@ class AsmrAudioEngine {
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
 
@@ -29,6 +40,10 @@ class AsmrAudioEngine {
       this.ambientGain = this.ctx.createGain();
       this.ambientGain.gain.value = 0;
       this.ambientGain.connect(this.ctx.destination);
+
+      this.bgmGain = this.ctx.createGain();
+      this.bgmGain.gain.value = this.bgmEnabled ? 0.16 : 0;
+      this.bgmGain.connect(this.ctx.destination);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -37,7 +52,10 @@ class AsmrAudioEngine {
   }
 
   public unlock(): void {
-    this.ensureContext();
+    const ctx = this.ensureContext();
+    if (ctx && this.bgmEnabled && this.bgmTimer === null) {
+      this.startBgmLoop();
+    }
   }
 
   public setSfxVolume(vol: number): void {
@@ -45,6 +63,71 @@ class AsmrAudioEngine {
     if (this.sfxGain && this.ctx) {
       this.sfxGain.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.04);
     }
+  }
+
+  public setBgm(enabled: boolean): void {
+    this.bgmEnabled = enabled;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.bgmGain) return;
+
+    this.bgmGain.gain.setTargetAtTime(enabled ? 0.16 : 0, ctx.currentTime, 0.15);
+    if (enabled && this.bgmTimer === null) {
+      this.startBgmLoop();
+    } else if (!enabled && this.bgmTimer !== null) {
+      window.clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+  }
+
+  private startBgmLoop(): void {
+    if (typeof window === 'undefined' || this.bgmTimer !== null) return;
+    this.bgmTimer = window.setInterval(() => {
+      if (!this.bgmEnabled || !this.ctx || !this.bgmGain || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const idx = this.bgmStep % BGM_BASS_HZ.length;
+      this.bgmStep += 1;
+
+      // Playful tuba "oompah" bass note
+      const bassHz = BGM_BASS_HZ[idx];
+      if (bassHz > 0) {
+        const osc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(bassHz, now);
+
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(340, now);
+
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.28, now + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+        osc.connect(filter);
+        filter.connect(g);
+        g.connect(this.bgmGain);
+        osc.start(now);
+        osc.stop(now + 0.3);
+      }
+
+      // Quirky comedy brass/marimba lead hook
+      const leadHz = BGM_LEAD_HZ[idx];
+      if (leadHz > 0) {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(leadHz, now + 0.04);
+
+        g.gain.setValueAtTime(0.001, now + 0.04);
+        g.gain.linearRampToValueAtTime(0.18, now + 0.06);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+
+        osc.connect(g);
+        g.connect(this.bgmGain);
+        osc.start(now + 0.04);
+        osc.stop(now + 0.27);
+      }
+    }, 340);
   }
 
   public setAmbient(enabled: boolean, vol = this.ambientVolume): void {
@@ -61,12 +144,12 @@ class AsmrAudioEngine {
     this.ambientGain.gain.setTargetAtTime(target, ctx.currentTime, 0.25);
   }
 
-  private startAmbientRain(ctx: AudioContext): void {
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuffer) return this.noiseBuffer;
     const bufferSize = ctx.sampleRate * 3;
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = buffer.getChannelData(0);
 
-    // Pink-ish noise for soft rain / stream texture
     let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
     for (let i = 0; i < bufferSize; i++) {
       const white = Math.random() * 2 - 1;
@@ -79,9 +162,13 @@ class AsmrAudioEngine {
       data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.04;
       b6 = white * 0.115926;
     }
+    this.noiseBuffer = buffer;
+    return buffer;
+  }
 
+  private startAmbientRain(ctx: AudioContext): void {
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.getNoiseBuffer(ctx);
     src.loop = true;
 
     const filter = ctx.createBiquadFilter();
@@ -94,6 +181,28 @@ class AsmrAudioEngine {
     }
     src.start();
     this.ambientSource = src;
+  }
+
+  private playCrunchNoise(ctx: AudioContext, delaySec: number, freqHz: number, gainPeak: number): void {
+    if (!this.sfxGain) return;
+    const now = ctx.currentTime + delaySec;
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freqHz, now);
+    filter.Q.value = 1.6;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(gainPeak, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now, Math.random() * 1.5, 0.09);
   }
 
   public playCollect(material: MaterialSound): void {
@@ -111,15 +220,15 @@ class AsmrAudioEngine {
     const baseFreq = PENTATONIC_HZ[this.noteIndex];
 
     if (material === 'soft') {
-      // Water-drop / mochi bloop
+      // Juicy ASMR "nom / gulp" + soft bloop
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(baseFreq * 0.72, now);
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.15, now + 0.085);
+      osc.frequency.setValueAtTime(baseFreq * 0.55, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.92, now + 0.09);
 
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.22, now + 0.015);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.018);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
 
       osc.connect(gain);
@@ -127,15 +236,18 @@ class AsmrAudioEngine {
       osc.start(now);
       osc.stop(now + 0.24);
     } else if (material === 'wood') {
-      // Warm bamboo / woodblock tock
+      // Crispy ASMR samosa/jalebi/dosa double-crunch + warm marimba tap
+      this.playCrunchNoise(ctx, 0, 2100, 0.75);
+      this.playCrunchNoise(ctx, 0.055, 2600, 0.55);
+
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(baseFreq * 0.65, now);
-      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.5, now + 0.09);
+      osc.frequency.setValueAtTime(baseFreq * 0.72, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.5, now + 0.1);
 
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.24, now + 0.008);
+      gain.gain.linearRampToValueAtTime(0.18, now + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
 
       osc.connect(gain);
@@ -143,7 +255,9 @@ class AsmrAudioEngine {
       osc.start(now);
       osc.stop(now + 0.16);
     } else {
-      // Ceramic / crystal delicate wind-chime
+      // Ceramic / crystal: delicate chime + gentle munch
+      this.playCrunchNoise(ctx, 0.02, 1600, 0.35);
+
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -151,10 +265,10 @@ class AsmrAudioEngine {
       osc1.type = 'sine';
       osc1.frequency.setValueAtTime(baseFreq, now);
       osc2.type = 'sine';
-      osc2.frequency.setValueAtTime(baseFreq * (material === 'crystal' ? 2.0 : 1.5), now);
+      osc2.frequency.setValueAtTime(baseFreq * 1.5, now);
 
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.16, now + 0.01);
+      gain.gain.linearRampToValueAtTime(0.17, now + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
 
       osc1.connect(gain);
