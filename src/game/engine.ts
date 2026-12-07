@@ -395,6 +395,8 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
   }
 
   ripple.xp += 1;
+  // Grow smoothly on every single bite so the cursor visibly enlarges & reveals more of Dr. Hathi
+  ripple.targetRadius = Math.min(86, ripple.targetRadius + 1.8);
   if (ripple.tier < 3 && ripple.xp >= ripple.xpToNext) {
     boostRippleSize(state, cb.onLevelUp);
   }
@@ -568,12 +570,12 @@ function drawHathiCursor(
 
     const iw = hathiImage.naturalWidth;
     const ih = hathiImage.naturalHeight;
-    // As Dr. Hathi grows (r: 32 -> 50 -> 72), both enlarge the circle AND reveal more of the portrait
-    const growthT = Math.max(0, Math.min(1, (radius - TIER_RADII[1]) / (TIER_RADII[3] - TIER_RADII[1])));
-    const cropFraction = 0.21 + growthT * 0.29; // 0.21 (face) -> 0.50 (head + stethoscope + suspenders)
+    // Smoothly enlarge AND reveal from face close-up (0.20) to full upper body + stethoscope (0.85)
+    const growthT = Math.max(0, Math.min(1, (radius - TIER_RADII[1]) / (84 - TIER_RADII[1])));
+    const cropFraction = 0.20 + growthT * 0.65;
     const cropSize = Math.min(iw, ih) * cropFraction;
-    const sx = iw * (0.39 - growthT * 0.14);
-    const sy = ih * (0.165 - growthT * 0.045);
+    const sx = iw * (0.39 - growthT * 0.31);
+    const sy = ih * (0.165 - growthT * 0.085);
     ctx.drawImage(hathiImage, sx, sy, cropSize, cropSize, -r, -r, r * 2, r * 2);
 
     // Feathered warm vignette so studio background blends cleanly into the rim
