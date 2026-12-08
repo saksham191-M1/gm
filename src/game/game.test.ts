@@ -6,7 +6,13 @@ import {
   createBoard,
   stepGame,
 } from './engine';
-import { DIORAMA_THEMES, hashDateSeed } from './themes';
+import {
+  NEGATIVE_DROP_ITEMS,
+  DIORAMA_THEMES,
+  RIPPLE_SKINS,
+  getLevelCursorSkin,
+  hashDateSeed,
+} from './themes';
 import {
   ZEN_PASS_24H_ADS,
   ZEN_PASS_PERM_ADS,
@@ -53,7 +59,7 @@ describe('Zen Ripple core logic', () => {
     expect(hasActiveZenPass(p, now + 999_999_999_999)).toBe(true);
   });
 
-  it('doubles dewdrops and disables interstitials when Zen Pass is active', () => {
+  it('applies 1.5x treats and disables interstitials when Zen Pass is active', () => {
     let p = { ...getDefaultProgress(), boardsCleared: 3 };
     expect(shouldShowInterstitial(p)).toBe(true);
 
@@ -65,7 +71,37 @@ describe('Zen Ripple core logic', () => {
       isDaily: false,
       todayKey: '2026-12-08',
     });
-    expect(awarded).toBe(50);
+    expect(awarded).toBe(38);
+  });
+
+  it('cuts score by 5 or 10 on negative drops and rotates level cursors including Gian', () => {
+    const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 3, carryScore: 50 });
+    expect(getLevelCursorSkin(3, RIPPLE_SKINS[0]).id).toBe('gian-face');
+
+    const chilli = NEGATIVE_DROP_ITEMS[1];
+    state.items.push({
+      uid: 999,
+      template: chilli.template,
+      x: state.ripple.x,
+      y: state.ripple.y,
+      vx: 0,
+      vy: 0,
+      scale: 1,
+      rotation: 0,
+      wobble: 0,
+      collecting: false,
+      bounceCooldown: 0,
+      penalty: chilli.penalty,
+    });
+
+    stepGame(state, 0.016, 1000, {
+      onCollect: () => {},
+      onBounce: () => {},
+      onLevelUp: () => {},
+      onComplete: () => {},
+    });
+
+    expect(state.score).toBe(40);
   });
 
   it('handles Feast Level timer pressure, extra time, and 2x rate boost', () => {

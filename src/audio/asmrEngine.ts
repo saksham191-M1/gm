@@ -23,6 +23,7 @@ class AsmrAudioEngine {
 
   private eatBuffer: AudioBuffer | null = null;
   private hurtBuffer: AudioBuffer | null = null;
+  private gameOverBuffer: AudioBuffer | null = null;
   private clipsRequested = false;
   private lastEatClipAt = 0;
 
@@ -65,6 +66,9 @@ class AsmrAudioEngine {
       });
       void this.loadClip(ctx, '/sfx-hathi-end.mp3').then((buf) => {
         if (buf) this.hurtBuffer = buf;
+      });
+      void this.loadClip(ctx, '/sfx-gameover-meme.mp3').then((buf) => {
+        if (buf) this.gameOverBuffer = buf;
       });
     }
     if (ctx && this.bgmEnabled && this.bgmTimer === null) {
@@ -340,6 +344,16 @@ class AsmrAudioEngine {
     gain.connect(this.sfxGain);
     osc.start(now);
     osc.stop(now + 0.18);
+  }
+
+  public playGameOverMeme(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || this.sfxVolume <= 0.01) return;
+    if (this.gameOverBuffer) {
+      this.playBufferClip(ctx, this.gameOverBuffer, 0.92);
+      return;
+    }
+    this.playHurt();
   }
 
   public playHurt(): void {

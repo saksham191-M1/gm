@@ -1,4 +1,5 @@
 import {
+  NEGATIVE_DROP_ITEMS,
   type DioramaTheme,
   type ItemTemplate,
   type RippleSkin,
@@ -37,6 +38,15 @@ export interface BoardItem {
   collecting: boolean;
   bounceCooldown: number;
   isHazard?: boolean;
+  penalty?: number;
+}
+
+export interface FloatingText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  alpha: number;
 }
 
 export interface OrderTarget {
@@ -91,6 +101,7 @@ export interface GameState {
   orders: OrderTarget[];
   rings: RingEffect[];
   particles: Particle[];
+  floatingTexts: FloatingText[];
   collectedCount: number;
   totalCollectible: number;
   completed: boolean;
@@ -252,6 +263,7 @@ export function createBoard(
     orders,
     rings: [],
     particles: [],
+    floatingTexts: [],
     collectedCount: 0,
     totalCollectible,
     completed: false,
@@ -349,30 +361,41 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
     const doubleActive = state.doubleRateUntil > now;
     state.spawnTimer -= clampedDt;
     if (state.spawnTimer <= 0) {
-      const fallSpeed = (130 + Math.min(240, state.level * 28 + state.score * 0.25)) * (doubleActive ? 1.25 : 1);
-      const baseInterval = Math.max(0.18, 0.48 - state.level * 0.035);
-      const spawnInterval = doubleActive ? baseInterval * 0.5 : baseInterval;
+      const fallSpeed = (135 + Math.min(240, state.level * 28 + state.score * 0.25)) * (doubleActive ? 1.5 : 1);
+      const baseInterval = Math.max(0.22, 0.54 - state.level * 0.035);
+      const spawnInterval = doubleActive ? baseInterval / 1.5 : baseInterval;
       state.spawnTimer = spawnInterval * (0.75 + Math.random() * 0.45);
 
       const eligibleFoods = state.themeItems.filter(
         (t) => t.tier <= ripple.tier || canCollectBySize(t.radius, ripple.radius)
       );
       const pool = eligibleFoods.length > 0 ? eligibleFoods : state.themeItems;
-      const tpl = pool[Math.floor(Math.random() * pool.length)];
 
-      state.items.push({
-        uid: state.nextUid++,
-        template: tpl,
-        x: 36 + Math.random() * Math.max(40, state.width - 72),
-        y: -28,
-        vx: (Math.random() - 0.5) * 34,
-        vy: fallSpeed * (0.9 + Math.random() * 0.25),
-        scale: 1,
-        rotation: Math.random() * Math.PI * 2,
-        wobble: 0,
-        collecting: false,
-        bounceCooldown: 0,
-      });
+      // Structured wave drops: 25% chance of a 2-3 item cluster wave, 18% chance of a -5/-10 negative item
+      const isCluster = Math.random() < 0.28;
+      const count = isCluster ? (Math.random() < 0.5 ? 2 : 3) : 1;
+      const baseX = 56 + Math.random() * Math.max(40, state.width - 112);
+
+      for (let c = 0; c < count; c++) {
+        const isNegative = !isCluster && Math.random() < 0.2;
+        const negPick = NEGATIVE_DROP_ITEMS[Math.floor(Math.random() * NEGATIVE_DROP_ITEMS.length)];
+        const tpl = isNegative ? negPick.template : pool[Math.floor(Math.random() * pool.length)];
+
+        state.items.push({
+          uid: state.nextUid++,
+          template: tpl,
+          x: Math.max(30, Math.min(state.width - 30, baseX + (c - (count - 1) / 2) * 52)),
+          y: -28 - c * 26,
+          vx: isCluster ? (c - 1) * 28 : (Math.random() - 0.5) * 38,
+          vy: fallSpeed * (0.9 + Math.random() * 0.25),
+          scale: 1,
+          rotation: Math.random() * Math.PI * 2,
+          wobble: 0,
+          collecting: false,
+          bounceCooldown: 0,
+          penalty: isNegative ? negPick.penalty : undefined,
+        });
+      }
     }
   }
 
@@ -415,28 +438,31 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
         continue;
       }
 
-      if (magnetActive && !item.isHazard && dist < 240) {
+      if (magnetActive && !item.isHazard && !item.penalty && dist < 240) {
         item.x += (dx / dist) * 180 * clampedDt;
       }
 
-      if (item.isHazard) {
-        if (dist < ripple.radius * 0.85 + item.template.radius * 0.6) {
+      if (item.penalty) {
+        if (dist < ripple.radius * 0.9 + item.template.radius * 0.6) {
           state.items.splice(i, 1);
-          state.hearts = Math.max(0, state.hearts - 1);
-          state.hurtTimer = 0.5;
+          state.score = Math.max(0, state.score - item.penalty);
+          state.hurtTimer = 0.45;
+          state.floatingTexts.push({
+            x: ripple.x,
+            y: ripple.y - ripple.radius,
+            text: `-${item.penalty}`,
+            color: '#ef4444',
+            alpha: 1,
+          });
           state.rings.push({
             x: ripple.x,
             y: ripple.y,
             radius: ripple.radius * 0.8,
-            maxRadius: ripple.radius + 52,
-            alpha: 0.9,
+            maxRadius: ripple.radius + 44,
+            alpha: 0.85,
             color: '#ef4444',
           });
           cb.onHitHazard?.();
-          if (state.hearts <= 0) {
-            state.outOfChances = true;
-            cb.onOutOfChances?.();
-          }
         }
         continue;
       }
@@ -515,6 +541,14 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
     p.alpha -= clampedDt * 1.5;
     if (p.alpha <= 0.02) state.particles.splice(i, 1);
   }
+
+  // Update floating score/penalty popups
+  for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+    const ft = state.floatingTexts[i];
+    ft.y -= 42 * clampedDt;
+    ft.alpha -= clampedDt * 1.35;
+    if (ft.alpha <= 0.02) state.floatingTexts.splice(i, 1);
+  }
 }
 
 function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): void {
@@ -547,8 +581,16 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
   state.collectedCount += 1;
   if (state.mode === 'arcade') {
     const prevBucket = Math.floor(state.score / 100);
-    const mult = state.doubleRateUntil > performance.now() ? 2 : 1;
-    state.score += 10 * item.template.tier * mult;
+    const mult = state.doubleRateUntil > performance.now() ? 1.5 : 1;
+    const pts = Math.round(10 * item.template.tier * mult);
+    state.score += pts;
+    state.floatingTexts.push({
+      x: ripple.x + (Math.random() - 0.5) * 20,
+      y: ripple.y - ripple.radius,
+      text: `+${pts}`,
+      color: mult > 1 ? '#d97706' : '#0f766e',
+      alpha: 1,
+    });
     if (Math.floor(state.score / 100) > prevBucket) {
       state.memeBubbleTimer = 1.6;
     }
@@ -643,6 +685,17 @@ export function renderGameScene(
     ctx.fill();
     ctx.restore();
   }
+
+  // Draw floating +score / -penalty popups
+  for (const ft of state.floatingTexts) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, ft.alpha);
+    ctx.fillStyle = ft.color;
+    ctx.font = 'bold 16px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(ft.text, ft.x, ft.y);
+    ctx.restore();
+  }
 }
 
 function drawSurfacePattern(
@@ -732,6 +785,110 @@ function drawHathiCursor(
   ctx.scale(chewScale, chewScale);
 
   const r = radius * 0.94;
+
+  // Render Gian (Giyan) or Motu character cursors on their levels
+  if (skin.characterKind === 'gian' || skin.characterKind === 'motu') {
+    const isGian = skin.characterKind === 'gian';
+    const faceGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r);
+    faceGrad.addColorStop(0, '#fde0c6');
+    faceGrad.addColorStop(0.75, skin.coreColor);
+    faceGrad.addColorStop(1, skin.midColor);
+    ctx.fillStyle = faceGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hair / ears
+    ctx.fillStyle = '#1c1917';
+    if (isGian) {
+      // Gian's spiky crew-cut + orange-striped shirt collar
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.15, r * 0.96, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0.25 * Math.PI, 0.75 * Math.PI);
+      ctx.lineWidth = Math.max(6, r * 0.18);
+      ctx.strokeStyle = '#ea580c';
+      ctx.stroke();
+    } else {
+      // Motu's side hair + red vest collar
+      ctx.beginPath();
+      ctx.arc(-r * 0.72, -r * 0.18, r * 0.22, 0, Math.PI * 2);
+      ctx.arc(r * 0.72, -r * 0.18, r * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0.25 * Math.PI, 0.75 * Math.PI);
+      ctx.lineWidth = Math.max(6, r * 0.18);
+      ctx.strokeStyle = '#dc2626';
+      ctx.stroke();
+    }
+
+    // Thick expressive brows & eyes
+    const eyeY = -r * 0.14;
+    const eyeX = r * 0.3;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(-eyeX, eyeY, r * 0.18, r * 0.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(eyeX, eyeY, r * 0.18, r * 0.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(-eyeX, eyeY, r * 0.08, 0, Math.PI * 2);
+    ctx.arc(eyeX, eyeY, r * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Thick brows (Gian's signature slanted brows)
+    ctx.strokeStyle = '#1c1917';
+    ctx.lineWidth = Math.max(2.5, r * 0.09);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-eyeX - r * 0.16, eyeY - r * 0.24);
+    ctx.lineTo(-eyeX + r * 0.14, eyeY - (isGian ? r * 0.16 : r * 0.24));
+    ctx.moveTo(eyeX - r * 0.14, eyeY - (isGian ? r * 0.16 : r * 0.24));
+    ctx.lineTo(eyeX + r * 0.16, eyeY - r * 0.24);
+    ctx.stroke();
+
+    // Nose
+    ctx.fillStyle = '#d97757';
+    ctx.beginPath();
+    ctx.arc(0, r * 0.05, r * (isGian ? 0.15 : 0.13), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Motu's handlebar mustache
+    if (!isGian) {
+      ctx.fillStyle = '#1c1917';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.2, r * 0.22, r * 0.24, r * 0.09, -0.25, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.2, r * 0.22, r * 0.24, r * 0.09, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Dynamic mouth
+    const mouthY = r * 0.42;
+    if (mouthOpen > 0.15) {
+      const openR = r * (0.16 + mouthOpen * 0.2);
+      ctx.fillStyle = '#7f1d1d';
+      ctx.beginPath();
+      ctx.ellipse(0, mouthY, openR * 1.1, openR, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.strokeStyle = '#7c2d12';
+      ctx.lineWidth = Math.max(2.2, r * 0.07);
+      ctx.beginPath();
+      ctx.arc(0, mouthY - r * 0.06, r * 0.24, 0.2, Math.PI - 0.2);
+      ctx.stroke();
+    }
+
+    // Outer glowing rim
+    ctx.strokeStyle = hurtTimer > 0 ? '#ef4444' : skin.glowColor;
+    ctx.lineWidth = 3.5 + levelPulse * 3 + (hurtTimer > 0 ? 3 : 0);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+    return;
+  }
 
   if (hathiImage && hathiImage.complete && hathiImage.naturalWidth > 0) {
     // Draw tightly cropped Dr. Hathi face with soft feathered edge for a clean merge
@@ -1049,6 +1206,50 @@ function drawFoodItem(
 
   if (lockedBySize) {
     ctx.globalAlpha = 0.88;
+  }
+
+  if (item.penalty) {
+    // Negative score-cutting item (-5 Burnt Toast / -10 Fiery Chilli) with clear red badge
+    ctx.save();
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 4 + Math.sin(time * 8) * 1.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (item.penalty >= 10) {
+      // Fiery Chilli (-10)
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 1.05, r * 0.45, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#16a34a';
+      ctx.fillRect(r * 0.72, -r * 0.3, r * 0.25, r * 0.2);
+    } else {
+      // Burnt Toast (-5)
+      ctx.fillStyle = '#3f3f46';
+      ctx.beginPath();
+      ctx.roundRect(-r * 0.78, -r * 0.78, r * 1.56, r * 1.56, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#18181b';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // Crisp red "-5" / "-10" pill (upright)
+    ctx.rotate(-rotation);
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.roundRect(-14, -r - 12, 28, 16, 8);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`-${item.penalty}`, 0, -r - 4);
+    ctx.restore();
+    ctx.restore();
+    return;
   }
 
   if (item.isHazard) {

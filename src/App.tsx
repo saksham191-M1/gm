@@ -30,7 +30,7 @@ import {
   type GameState,
   type OrderTarget,
 } from './game/engine';
-import { DIORAMA_THEMES, RIPPLE_SKINS, hashDateSeed } from './game/themes';
+import { DIORAMA_THEMES, RIPPLE_SKINS, getLevelCursorSkin, hashDateSeed } from './game/themes';
 import type { AdPlacement } from './services/adService';
 import {
   applyBoardCompletion,
@@ -242,6 +242,7 @@ export function App() {
               syncHudFromState(state);
             },
             onOutOfChances: () => {
+              asmrEngine.playGameOverMeme();
               if (state.score > bestScore) {
                 setBestScore(state.score);
                 try {
@@ -254,6 +255,9 @@ export function App() {
               setProgress((prev) => ({ ...prev, dewdrops: prev.dewdrops + treatsEarned }));
               setLastAwarded(treatsEarned);
               syncHudFromState(state);
+              if (shouldShowInterstitial(progress)) {
+                setActiveAd('post-board-interstitial');
+              }
             },
             onLevelUp: () => {
               asmrEngine.playLevelUp();
@@ -272,13 +276,18 @@ export function App() {
                 return next;
               });
               syncHudFromState(state);
+              if (shouldShowInterstitial(progress)) {
+                setActiveAd('post-board-interstitial');
+              }
             },
           });
         }
 
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          renderGameScene(ctx, state, activeTheme, activeSkin, now / 1000);
+          const cursorSkin =
+            state.mode === 'arcade' ? getLevelCursorSkin(state.level, activeSkin) : activeSkin;
+          renderGameScene(ctx, state, activeTheme, cursorSkin, now / 1000);
         }
 
         hudTick += dt;
@@ -319,8 +328,9 @@ export function App() {
       asmrEngine.playLevelUp();
     } else if (placement === 'double-dewdrops') {
       if (!doubledThisBoard && lastAwarded > 0) {
-        setProgress((prev) => ({ ...prev, dewdrops: prev.dewdrops + lastAwarded }));
-        setLastAwarded((v) => v * 2);
+        const bonus = Math.max(1, Math.round(lastAwarded * 0.5));
+        setProgress((prev) => ({ ...prev, dewdrops: prev.dewdrops + bonus }));
+        setLastAwarded((v) => v + bonus);
         setDoubledThisBoard(true);
         asmrEngine.playLevelUp();
       }
@@ -345,21 +355,12 @@ export function App() {
       startBoard('arcade', false, undefined, { level: nextLv, carryScore: carry });
       asmrEngine.playLevelUp();
     } else if (placement === 'post-board-interstitial') {
-      if (mode === 'arcade' && gameRef.current) {
-        startBoard('arcade', false, undefined, {
-          level: gameRef.current.level + 1,
-          carryScore: gameRef.current.score,
-        });
-      } else {
-        startBoard(mode, false);
-      }
+      // Interstitial closes right onto the Time's Up or Level Clear modal
     }
   }, [activeAd, doubledThisBoard, lastAwarded, mode, startBoard, syncHudFromState]);
 
   const handleNextBoard = () => {
-    if (shouldShowInterstitial(progress)) {
-      setActiveAd('post-board-interstitial');
-    } else if (mode === 'arcade' && gameRef.current) {
+    if (mode === 'arcade' && gameRef.current) {
       startBoard('arcade', false, undefined, {
         level: gameRef.current.level + 1,
         carryScore: gameRef.current.score,
@@ -600,8 +601,8 @@ export function App() {
             >
               <Flame className="w-4 h-4" />
               {hud.doubleRateRemainingSec > 0
-                ? `2× Rain & Score ${hud.doubleRateRemainingSec}s`
-                : '2× Drop & Score (Ad)'}
+                ? `1.5× Rain & Score ${hud.doubleRateRemainingSec}s`
+                : '1.5× Drop & Score (Ad)'}
             </button>
           )}
           <button
@@ -693,7 +694,7 @@ export function App() {
             <p className="mt-1 text-sm text-slate-600">
               Earned{' '}
               <span className="font-semibold text-amber-700">+{lastAwarded} Treats</span>
-              {zenPassActive ? ' (2× Zen Pass)' : ''}.
+              {zenPassActive ? ' (1.5× Zen Pass)' : ''}.
             </p>
 
             <div className="mt-5 space-y-2.5">
@@ -703,7 +704,7 @@ export function App() {
                   className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-600 transition shadow-sm"
                 >
                   <Play className="w-4 h-4 fill-current" />
-                  Watch Ad for 2× Treats (+{lastAwarded})
+                  Watch Ad for 1.5× Treats (+{Math.max(1, Math.round(lastAwarded * 0.5))})
                 </button>
               )}
 

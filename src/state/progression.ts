@@ -97,9 +97,7 @@ export function recordZenPassAdWatch(progress: PlayerProgress, now = Date.now())
 }
 
 export function shouldShowInterstitial(progress: PlayerProgress, now = Date.now()): boolean {
-  if (hasActiveZenPass(progress, now)) return false;
-  if (progress.boardsCleared < 3) return false;
-  return progress.boardsCleared % 3 === 0;
+  return !hasActiveZenPass(progress, now);
 }
 
 export function getTodayDateKey(now = new Date()): string {
@@ -114,8 +112,8 @@ export function applyBoardCompletion(
   opts: { baseDewdrops: number; isDaily: boolean; todayKey: string; now?: number }
 ): { next: PlayerProgress; awarded: number } {
   const now = opts.now ?? Date.now();
-  const multiplier = hasActiveZenPass(progress, now) ? 2 : 1;
-  const awarded = opts.baseDewdrops * multiplier;
+  const multiplier = hasActiveZenPass(progress, now) ? 1.5 : 1;
+  const awarded = Math.round(opts.baseDewdrops * multiplier);
 
   let dailyStreak = progress.dailyStreak;
   let lastDailyDate = progress.lastDailyDate;

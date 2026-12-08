@@ -51,6 +51,7 @@ export interface RippleSkin {
   hatColor?: string;
   glassesColor?: string;
   isHathi?: boolean;
+  characterKind?: 'hole' | 'hathi' | 'gian' | 'motu';
 }
 
 export const DIORAMA_THEMES: DioramaTheme[] = [
@@ -160,20 +161,66 @@ export const RIPPLE_SKINS: RippleSkin[] = [
     ringColor: 'rgba(245, 158, 11, 0.45)',
     glassesColor: '#1e293b',
     isHathi: true,
+    characterKind: 'hathi',
   },
   {
-    id: 'hathi-chef',
-    name: 'Chef Dr. Hathi',
-    unlockCost: 180,
-    coreColor: '#f6cca8',
-    midColor: '#e6a575',
-    glowColor: '#a7f3d0',
-    ringColor: 'rgba(16, 185, 129, 0.45)',
-    hatColor: '#ffffff',
-    glassesColor: '#0f172a',
+    id: 'gian-face',
+    name: 'Gian (Giyan)',
+    unlockCost: 160,
+    coreColor: '#f7cba4',
+    midColor: '#e59a68',
+    glowColor: '#fb923c',
+    ringColor: 'rgba(249, 115, 22, 0.5)',
     isHathi: true,
+    characterKind: 'gian',
+  },
+  {
+    id: 'motu-face',
+    name: 'Motu (Samosa Lover)',
+    unlockCost: 200,
+    coreColor: '#f6cca8',
+    midColor: '#e29868',
+    glowColor: '#ef4444',
+    ringColor: 'rgba(239, 68, 68, 0.45)',
+    isHathi: true,
+    characterKind: 'motu',
   },
 ];
+
+export const NEGATIVE_DROP_ITEMS: Array<{ template: ItemTemplate; penalty: number }> = [
+  {
+    penalty: 5,
+    template: {
+      id: 'burnt-toast',
+      label: 'Burnt Toast (-5)',
+      tier: 1,
+      radius: 16,
+      color: '#3f3f46',
+      accent: '#ef4444',
+      material: 'wood',
+      shape: 'pebble',
+    },
+  },
+  {
+    penalty: 10,
+    template: {
+      id: 'fiery-chilli',
+      label: 'Fiery Chilli (-10)',
+      tier: 1,
+      radius: 17,
+      color: '#dc2626',
+      accent: '#fde047',
+      material: 'wood',
+      shape: 'petal',
+    },
+  },
+];
+
+export function getLevelCursorSkin(level: number, fallback: RippleSkin): RippleSkin {
+  const order = ['classic-hole', 'hathi-face', 'gian-face', 'motu-face'];
+  const id = order[(level - 1) % order.length];
+  return RIPPLE_SKINS.find((s) => s.id === id) ?? fallback;
+}
 
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

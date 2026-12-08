@@ -224,7 +224,7 @@ export function SanctuaryModal({
                 </div>
 
                 <p className="mt-2 text-sm text-slate-600">
-                  Enjoy <strong>Zero Forced Ads</strong> and <strong>Permanent 2× Dewdrops</strong>.
+                  Enjoy <strong>Zero Forced Ads</strong> and <strong>Permanent 1.5× Treats</strong>.
                   Unlock it without paying by watching short rewarded ads!
                 </p>
 

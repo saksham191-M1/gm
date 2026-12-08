@@ -22,8 +22,8 @@ export const AD_DESCRIPTIONS: Record<AdPlacement, Omit<AdRequest, 'placement'>> 
     durationSec: 3,
   },
   'double-dewdrops': {
-    title: 'Morning Dew Bonus (2x)',
-    subtitle: 'Sponsor message — doubling your earned Dewdrops',
+    title: 'Morning Feast Bonus (1.5×)',
+    subtitle: 'Sponsor message — boosting your earned Treats by 1.5×',
     durationSec: 3,
   },
   'magnet-boost': {
@@ -37,8 +37,8 @@ export const AD_DESCRIPTIONS: Record<AdPlacement, Omit<AdRequest, 'placement'>> 
     durationSec: 3,
   },
   'double-rate-boost': {
-    title: '2× Food Rain & Score (15s)',
-    subtitle: 'Sponsor message — doubling drop rate and points for 15 seconds!',
+    title: '1.5× Food Rain & Score (15s)',
+    subtitle: 'Sponsor message — boosting drop rate and points by 1.5× for 15 seconds!',
     durationSec: 3,
   },
   'extra-time-arcade': {
