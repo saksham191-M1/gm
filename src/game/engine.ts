@@ -96,6 +96,11 @@ export interface GameState {
   completed: boolean;
   isDaily: boolean;
   score: number;
+  level: number;
+  levelTargetScore: number;
+  timeLeft: number;
+  timeUp: boolean;
+  doubleRateUntil: number;
   hearts: number;
   maxHearts: number;
   outOfChances: boolean;
@@ -105,6 +110,10 @@ export interface GameState {
   hurtTimer: number;
   memeBubbleTimer: number;
   themeItems: ItemTemplate[];
+}
+
+export function getLevelGoal(level: number): number {
+  return 140 + (level - 1) * 120;
 }
 
 export interface StepCallbacks {
@@ -131,7 +140,7 @@ export function createBoard(
   mode: GameMode,
   width: number,
   height: number,
-  options?: { seed?: number; isDaily?: boolean }
+  options?: { seed?: number; isDaily?: boolean; level?: number; carryScore?: number }
 ): GameState {
   const rng = mulberry32(options?.seed ?? Date.now());
   const cx = width / 2;
@@ -217,6 +226,9 @@ export function createBoard(
       ? items.length
       : orders.reduce((acc, o) => acc + o.needed, 0);
 
+  const level = options?.level ?? 1;
+  const carryScore = options?.carryScore ?? 0;
+
   return {
     width,
     height,
@@ -244,17 +256,32 @@ export function createBoard(
     totalCollectible,
     completed: false,
     isDaily: Boolean(options?.isDaily),
-    score: 0,
+    score: carryScore,
+    level,
+    levelTargetScore: carryScore + getLevelGoal(level),
+    timeLeft: 25 + Math.min(15, (level - 1) * 2),
+    timeUp: false,
+    doubleRateUntil: 0,
     hearts: 3,
     maxHearts: 3,
     outOfChances: false,
     avoidLabel: AVOID_HAZARD_TEMPLATE.label,
-    spawnTimer: 0.25,
+    spawnTimer: 0.18,
     nextUid: uid,
     hurtTimer: 0,
     memeBubbleTimer: 0,
     themeItems: theme.items,
   };
+}
+
+export function activateDoubleRate(state: GameState, durationMs = 15000): void {
+  state.doubleRateUntil = performance.now() + durationMs;
+}
+
+export function addExtraTime(state: GameState, seconds = 15): void {
+  state.timeLeft += seconds;
+  state.timeUp = false;
+  state.outOfChances = false;
 }
 
 export function resumeArcadeAfterAd(state: GameState): void {
@@ -309,36 +336,42 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
   if (state.hurtTimer > 0) state.hurtTimer = Math.max(0, state.hurtTimer - clampedDt);
   if (state.memeBubbleTimer > 0) state.memeBubbleTimer = Math.max(0, state.memeBubbleTimer - clampedDt);
 
-  // Arcade mode: spawn falling food & blocking hazard items with gradually increasing speed
+  // Arcade mode: countdown pressure + fast falling food (no prohibited hazards)
   if (state.mode === 'arcade') {
+    state.timeLeft = Math.max(0, state.timeLeft - clampedDt);
+    if (state.timeLeft <= 0 && state.score < state.levelTargetScore) {
+      state.timeUp = true;
+      state.outOfChances = true;
+      cb.onOutOfChances?.();
+      return;
+    }
+
+    const doubleActive = state.doubleRateUntil > now;
     state.spawnTimer -= clampedDt;
     if (state.spawnTimer <= 0) {
-      const fallSpeed = 115 + Math.min(270, state.score * 0.42);
-      const spawnInterval = Math.max(0.28, 0.72 - state.score * 0.00075);
-      state.spawnTimer = spawnInterval * (0.8 + Math.random() * 0.4);
+      const fallSpeed = (130 + Math.min(240, state.level * 28 + state.score * 0.25)) * (doubleActive ? 1.25 : 1);
+      const baseInterval = Math.max(0.18, 0.48 - state.level * 0.035);
+      const spawnInterval = doubleActive ? baseInterval * 0.5 : baseInterval;
+      state.spawnTimer = spawnInterval * (0.75 + Math.random() * 0.45);
 
-      const isHazard = Math.random() < 0.22;
       const eligibleFoods = state.themeItems.filter(
         (t) => t.tier <= ripple.tier || canCollectBySize(t.radius, ripple.radius)
       );
       const pool = eligibleFoods.length > 0 ? eligibleFoods : state.themeItems;
-      const tpl = isHazard
-        ? AVOID_HAZARD_TEMPLATE
-        : pool[Math.floor(Math.random() * pool.length)];
+      const tpl = pool[Math.floor(Math.random() * pool.length)];
 
       state.items.push({
         uid: state.nextUid++,
         template: tpl,
         x: 36 + Math.random() * Math.max(40, state.width - 72),
         y: -28,
-        vx: (Math.random() - 0.5) * 32,
+        vx: (Math.random() - 0.5) * 34,
         vy: fallSpeed * (0.9 + Math.random() * 0.25),
         scale: 1,
         rotation: Math.random() * Math.PI * 2,
         wobble: 0,
         collecting: false,
         bounceCooldown: 0,
-        isHazard,
       });
     }
   }
@@ -514,7 +547,8 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
   state.collectedCount += 1;
   if (state.mode === 'arcade') {
     const prevBucket = Math.floor(state.score / 100);
-    state.score += 10 * item.template.tier;
+    const mult = state.doubleRateUntil > performance.now() ? 2 : 1;
+    state.score += 10 * item.template.tier * mult;
     if (Math.floor(state.score / 100) > prevBucket) {
       state.memeBubbleTimer = 1.6;
     }
@@ -533,16 +567,16 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
     boostRippleSize(state, cb.onLevelUp);
   }
 
-  if (state.mode !== 'arcade') {
-    const isDone =
-      state.mode === 'zen'
-        ? state.items.length === 0
-        : state.orders.every((o) => o.collected >= o.needed);
+  const isDone =
+    state.mode === 'arcade'
+      ? state.score >= state.levelTargetScore
+      : state.mode === 'zen'
+      ? state.items.length === 0
+      : state.orders.every((o) => o.collected >= o.needed);
 
-    if (isDone && !state.completed) {
-      state.completed = true;
-      cb.onComplete();
-    }
+  if (isDone && !state.completed) {
+    state.completed = true;
+    cb.onComplete();
   }
 }
 

@@ -3,7 +3,9 @@ export type AdPlacement =
   | 'double-dewdrops'
   | 'magnet-boost'
   | 'size-boost'
-  | 'resume-arcade'
+  | 'double-rate-boost'
+  | 'extra-time-arcade'
+  | 'skip-level-arcade'
   | 'post-board-interstitial';
 
 export interface AdRequest {
@@ -30,13 +32,23 @@ export const AD_DESCRIPTIONS: Record<AdPlacement, Omit<AdRequest, 'placement'>> 
     durationSec: 3,
   },
   'size-boost': {
-    title: 'Ripple Bloom (+1 Tier)',
-    subtitle: 'Sponsor message — expanding Dr. Hathi',
+    title: 'Size Up (+1 Tier)',
+    subtitle: 'Sponsor message — expanding your 3D Feast Hole',
     durationSec: 3,
   },
-  'resume-arcade': {
-    title: 'Second Chance (+2 Hearts)',
-    subtitle: 'Sponsor message — resume your feast with your current score!',
+  'double-rate-boost': {
+    title: '2× Food Rain & Score (15s)',
+    subtitle: 'Sponsor message — doubling drop rate and points for 15 seconds!',
+    durationSec: 3,
+  },
+  'extra-time-arcade': {
+    title: 'Extra Time (+15s)',
+    subtitle: 'Sponsor message — adding 15 seconds to beat this Feast Level!',
+    durationSec: 3,
+  },
+  'skip-level-arcade': {
+    title: 'Skip to Next Feast Level',
+    subtitle: 'Sponsor message — advancing to the next level with your score!',
     durationSec: 3,
   },
   'post-board-interstitial': {

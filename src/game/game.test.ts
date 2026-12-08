@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AVOID_HAZARD_TEMPLATE,
+  activateDoubleRate,
+  addExtraTime,
   canCollectBySize,
   createBoard,
-  resumeArcadeAfterAd,
   stepGame,
 } from './engine';
 import { DIORAMA_THEMES, hashDateSeed } from './themes';
@@ -68,36 +68,25 @@ describe('Zen Ripple core logic', () => {
     expect(awarded).toBe(50);
   });
 
-  it('cuts hearts on hazard collision in arcade mode and resumes after ad', () => {
-    const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600);
-    state.hearts = 1;
-    state.items.push({
-      uid: 999,
-      template: AVOID_HAZARD_TEMPLATE,
-      x: state.ripple.x,
-      y: state.ripple.y,
-      vx: 0,
-      vy: 0,
-      scale: 1,
-      rotation: 0,
-      wobble: 0,
-      collecting: false,
-      bounceCooldown: 0,
-      isHazard: true,
-    });
+  it('handles Feast Level timer pressure, extra time, and 2x rate boost', () => {
+    const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 2, carryScore: 140 });
+    expect(state.level).toBe(2);
+    expect(state.levelTargetScore).toBe(400);
 
-    stepGame(state, 0.016, 1000, {
+    state.timeLeft = 0.01;
+    stepGame(state, 0.05, 1000, {
       onCollect: () => {},
       onBounce: () => {},
       onLevelUp: () => {},
       onComplete: () => {},
     });
 
-    expect(state.hearts).toBe(0);
-    expect(state.outOfChances).toBe(true);
+    expect(state.timeUp).toBe(true);
+    addExtraTime(state, 15);
+    expect(state.timeUp).toBe(false);
+    expect(state.timeLeft).toBe(15);
 
-    resumeArcadeAfterAd(state);
-    expect(state.hearts).toBe(2);
-    expect(state.outOfChances).toBe(false);
+    activateDoubleRate(state, 15000);
+    expect(state.doubleRateUntil).toBeGreaterThan(0);
   });
 });

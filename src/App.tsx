@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Calendar,
+  Clock,
   CloudRain,
   Crown,
   Droplets,
   Expand,
-  Heart,
+  Flame,
   Magnet,
   Play,
   RotateCcw,
-  ShieldAlert,
   Sparkles,
   Trophy,
   Volume2,
@@ -19,11 +19,12 @@ import { asmrEngine } from './audio/asmrEngine';
 import { AdOverlay } from './components/AdOverlay';
 import { SanctuaryModal } from './components/SanctuaryModal';
 import {
+  activateDoubleRate,
   activateMagnet,
+  addExtraTime,
   boostRippleSize,
   createBoard,
   renderGameScene,
-  resumeArcadeAfterAd,
   stepGame,
   type GameMode,
   type GameState,
@@ -48,12 +49,13 @@ interface HudSnapshot {
   total: number;
   orders: OrderTarget[];
   magnetRemainingSec: number;
+  doubleRateRemainingSec: number;
   completed: boolean;
   score: number;
-  hearts: number;
-  maxHearts: number;
-  outOfChances: boolean;
-  avoidLabel: string;
+  level: number;
+  levelTargetScore: number;
+  timeLeft: number;
+  timeUp: boolean;
 }
 
 export function App() {
@@ -78,12 +80,13 @@ export function App() {
     total: 34,
     orders: [],
     magnetRemainingSec: 0,
+    doubleRateRemainingSec: 0,
     completed: false,
     score: 0,
-    hearts: 3,
-    maxHearts: 3,
-    outOfChances: false,
-    avoidLabel: 'Bitter Karela',
+    level: 1,
+    levelTargetScore: 140,
+    timeLeft: 25,
+    timeUp: false,
   });
 
   const [showSoundMenu, setShowSoundMenu] = useState(false);
@@ -108,9 +111,14 @@ export function App() {
   }, [progress.sfxVolume, progress.ambientEnabled, progress.bgmEnabled]);
 
   const syncHudFromState = useCallback((state: GameState) => {
+    const now = performance.now();
     const magnetRemainingSec = Math.max(
       0,
-      Math.ceil((state.ripple.magnetUntil - performance.now()) / 1000)
+      Math.ceil((state.ripple.magnetUntil - now) / 1000)
+    );
+    const doubleRateRemainingSec = Math.max(
+      0,
+      Math.ceil((state.doubleRateUntil - now) / 1000)
     );
     setHud({
       tier: state.ripple.tier,
@@ -118,17 +126,23 @@ export function App() {
       total: state.totalCollectible,
       orders: state.orders.map((o) => ({ ...o })),
       magnetRemainingSec,
+      doubleRateRemainingSec,
       completed: state.completed,
       score: state.score,
-      hearts: state.hearts,
-      maxHearts: state.maxHearts,
-      outOfChances: state.outOfChances,
-      avoidLabel: state.avoidLabel,
+      level: state.level,
+      levelTargetScore: state.levelTargetScore,
+      timeLeft: Math.ceil(state.timeLeft),
+      timeUp: state.timeUp,
     });
   }, []);
 
   const startBoard = useCallback(
-    (nextMode: GameMode, daily = false, themeOverrideId?: string) => {
+    (
+      nextMode: GameMode,
+      daily = false,
+      themeOverrideId?: string,
+      arcadeOpts?: { level?: number; carryScore?: number }
+    ) => {
       const canvas = canvasRef.current;
       const w = canvas ? canvas.clientWidth : window.innerWidth;
       const h = canvas ? canvas.clientHeight : window.innerHeight;
@@ -137,7 +151,12 @@ export function App() {
         DIORAMA_THEMES[0];
 
       const seed = daily ? hashDateSeed(getTodayDateKey()) : undefined;
-      const board = createBoard(theme, nextMode, w, h, { seed, isDaily: daily });
+      const board = createBoard(theme, nextMode, w, h, {
+        seed,
+        isDaily: daily,
+        level: arcadeOpts?.level,
+        carryScore: arcadeOpts?.carryScore,
+      });
       gameRef.current = board;
       setMode(nextMode);
       setIsDailyBoard(daily);
@@ -265,7 +284,11 @@ export function App() {
         hudTick += dt;
         if (hudTick > 0.25) {
           hudTick = 0;
-          if (state.ripple.magnetUntil > now) {
+          if (
+            state.mode === 'arcade' ||
+            state.ripple.magnetUntil > now ||
+            state.doubleRateUntil > now
+          ) {
             syncHudFromState(state);
           }
         }
@@ -308,18 +331,39 @@ export function App() {
     } else if (placement === 'size-boost' && gameRef.current) {
       boostRippleSize(gameRef.current, () => asmrEngine.playLevelUp());
       syncHudFromState(gameRef.current);
-    } else if (placement === 'resume-arcade' && gameRef.current) {
-      resumeArcadeAfterAd(gameRef.current);
+    } else if (placement === 'double-rate-boost' && gameRef.current) {
+      activateDoubleRate(gameRef.current, 15000);
       syncHudFromState(gameRef.current);
       asmrEngine.playLevelUp();
+    } else if (placement === 'extra-time-arcade' && gameRef.current) {
+      addExtraTime(gameRef.current, 15);
+      syncHudFromState(gameRef.current);
+      asmrEngine.playLevelUp();
+    } else if (placement === 'skip-level-arcade' && gameRef.current) {
+      const nextLv = gameRef.current.level + 1;
+      const carry = gameRef.current.score;
+      startBoard('arcade', false, undefined, { level: nextLv, carryScore: carry });
+      asmrEngine.playLevelUp();
     } else if (placement === 'post-board-interstitial') {
-      startBoard(mode, false);
+      if (mode === 'arcade' && gameRef.current) {
+        startBoard('arcade', false, undefined, {
+          level: gameRef.current.level + 1,
+          carryScore: gameRef.current.score,
+        });
+      } else {
+        startBoard(mode, false);
+      }
     }
   }, [activeAd, doubledThisBoard, lastAwarded, mode, startBoard, syncHudFromState]);
 
   const handleNextBoard = () => {
     if (shouldShowInterstitial(progress)) {
       setActiveAd('post-board-interstitial');
+    } else if (mode === 'arcade' && gameRef.current) {
+      startBoard('arcade', false, undefined, {
+        level: gameRef.current.level + 1,
+        carryScore: gameRef.current.score,
+      });
     } else {
       startBoard(mode, false);
     }
@@ -389,26 +433,24 @@ export function App() {
         <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-full bg-white/80 backdrop-blur-md px-4 py-1.5 shadow-md border border-white/80">
           {mode === 'arcade' ? (
             <>
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
+                Level {hud.level}
+              </span>
               <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900">
                 <Trophy className="w-3.5 h-3.5 text-amber-500" />
-                {hud.score}
+                {hud.score} / {hud.levelTargetScore}
               </span>
               <span className="text-[11px] text-slate-500">Best {Math.max(bestScore, hud.score)}</span>
               <span className="text-slate-300">|</span>
-              <span className="inline-flex items-center gap-0.5" title="Chances Left">
-                {Array.from({ length: hud.maxHearts }).map((_, idx) => (
-                  <Heart
-                    key={idx}
-                    className={`w-3.5 h-3.5 ${
-                      idx < hud.hearts ? 'text-rose-500 fill-rose-500' : 'text-slate-300'
-                    }`}
-                  />
-                ))}
-              </span>
-              <span className="text-slate-300">|</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-700 border border-rose-200">
-                <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
-                Avoid: {hud.avoidLabel}
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                  hud.timeLeft <= 8
+                    ? 'bg-rose-100 text-rose-700 animate-pulse'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5" />
+                {hud.timeLeft}s
               </span>
             </>
           ) : (
@@ -544,9 +586,24 @@ export function App() {
         </div>
       </div>
 
-      {/* Bottom Cozy Boosts (Mindful Orders) */}
-      {mode === 'orders' && !hud.completed && (
-        <div className="fixed bottom-4 right-4 z-20 flex items-center gap-2">
+      {/* Bottom Boosts (Falling Feast & Mindful Orders) */}
+      {(mode === 'arcade' || mode === 'orders') && !hud.completed && !hud.timeUp && (
+        <div className="fixed bottom-4 right-4 z-20 flex flex-wrap items-center gap-2">
+          {mode === 'arcade' && (
+            <button
+              onClick={() => setActiveAd('double-rate-boost')}
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-semibold shadow-lg border transition ${
+                hud.doubleRateRemainingSec > 0
+                  ? 'bg-amber-500 text-white border-amber-400'
+                  : 'bg-white/85 backdrop-blur-md text-slate-800 border-white hover:bg-white'
+              }`}
+            >
+              <Flame className="w-4 h-4" />
+              {hud.doubleRateRemainingSec > 0
+                ? `2× Rain & Score ${hud.doubleRateRemainingSec}s`
+                : '2× Drop & Score (Ad)'}
+            </button>
+          )}
           <button
             onClick={() => setActiveAd('magnet-boost')}
             className="inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-md px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-lg border border-white hover:bg-white transition"
@@ -556,7 +613,7 @@ export function App() {
               ? `Magnet ${hud.magnetRemainingSec}s`
               : 'Magnet Breeze (Ad)'}
           </button>
-          {hud.tier < 3 && (
+          {mode === 'orders' && hud.tier < 3 && (
             <button
               onClick={() => setActiveAd('size-boost')}
               className="inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-md px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-lg border border-white hover:bg-white transition"
@@ -569,7 +626,7 @@ export function App() {
       )}
 
       {/* Subtle Bottom-Left Reset */}
-      {!hud.completed && (
+      {!hud.completed && !hud.timeUp && (
         <div className="fixed bottom-4 left-4 z-20 flex items-center gap-2">
           <button
             onClick={() => startBoard(mode, isDailyBoard)}
@@ -581,39 +638,45 @@ export function App() {
         </div>
       )}
 
-      {/* Out of Chances Modal (Arcade Falling Feast) */}
-      {hud.outOfChances && (
+      {/* Time's Up Modal (Arcade Falling Feast) */}
+      {hud.timeUp && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/35 backdrop-blur-xs p-4">
           <div className="w-full max-w-sm rounded-3xl bg-white/95 backdrop-blur-xl p-6 text-center shadow-2xl border border-white">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">
-              <ShieldAlert className="w-6 h-6" />
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
+              <Clock className="w-6 h-6" />
             </div>
-            <h2 className="text-xl font-bold text-slate-900">Oh no! Ate {hud.avoidLabel}!</h2>
+            <h2 className="text-xl font-bold text-slate-900">Time&apos;s Up on Level {hud.level}!</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Score: <span className="font-bold text-slate-900">{hud.score}</span> · Earned{' '}
-              <span className="font-semibold text-amber-700">+{lastAwarded} Treats</span>
+              Score: <span className="font-bold text-slate-900">{hud.score}</span> / {hud.levelTargetScore}
             </p>
 
             <div className="mt-5 space-y-2.5">
               <button
-                onClick={() => setActiveAd('resume-arcade')}
+                onClick={() => setActiveAd('extra-time-arcade')}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-600 transition shadow-sm"
               >
                 <Play className="w-4 h-4 fill-current" />
-                Watch Ad to Resume (+2 Chances)
+                Watch Ad for +15s Extra Time
+              </button>
+              <button
+                onClick={() => setActiveAd('skip-level-arcade')}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-700 transition shadow-sm"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                Watch Ad to Skip to Level {hud.level + 1}
               </button>
               <button
                 onClick={() => startBoard('arcade', false)}
                 className="w-full rounded-2xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition"
               >
-                Play Again
+                Restart Level 1
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Board Complete Celebration */}
+      {/* Board / Level Complete Celebration */}
       {hud.completed && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/25 backdrop-blur-xs p-4">
           <div className="w-full max-w-sm rounded-3xl bg-white/92 backdrop-blur-xl p-6 text-center shadow-2xl border border-white">
@@ -621,10 +684,14 @@ export function App() {
               <Sparkles className="w-6 h-6" />
             </div>
             <h2 className="text-xl font-bold text-slate-900">
-              {isDailyBoard ? 'Daily Mindful Clear!' : 'Serene Clear'}
+              {mode === 'arcade'
+                ? `Feast Level ${hud.level} Clear!`
+                : isDailyBoard
+                ? 'Daily Mindful Clear!'
+                : 'Serene Clear'}
             </h2>
             <p className="mt-1 text-sm text-slate-600">
-              Dr. Hathi enjoyed{' '}
+              Earned{' '}
               <span className="font-semibold text-amber-700">+{lastAwarded} Treats</span>
               {zenPassActive ? ' (2× Zen Pass)' : ''}.
             </p>
@@ -644,7 +711,7 @@ export function App() {
                 onClick={handleNextBoard}
                 className="w-full rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-700 transition shadow-sm"
               >
-                Next Board
+                {mode === 'arcade' ? `Next Level (Level ${hud.level + 1})` : 'Next Board'}
               </button>
             </div>
           </div>
