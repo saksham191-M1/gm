@@ -131,9 +131,29 @@ export const DIORAMA_THEMES: DioramaTheme[] = [
 
 export const RIPPLE_SKINS: RippleSkin[] = [
   {
+    id: 'classic-hole',
+    name: '3D Feast Hole',
+    unlockCost: 0,
+    coreColor: '#090d16',
+    midColor: '#1e293b',
+    glowColor: '#f59e0b',
+    ringColor: 'rgba(245, 158, 11, 0.48)',
+    isHathi: false,
+  },
+  {
+    id: 'emerald-hole',
+    name: 'Emerald Vortex Hole',
+    unlockCost: 80,
+    coreColor: '#041f1e',
+    midColor: '#0f766e',
+    glowColor: '#5eead4',
+    ringColor: 'rgba(94, 234, 212, 0.5)',
+    isHathi: false,
+  },
+  {
     id: 'hathi-face',
     name: 'Dr. Hathi (Classic)',
-    unlockCost: 0,
+    unlockCost: 120,
     coreColor: '#f4c7a1',
     midColor: '#e8a87c',
     glowColor: '#fde68a',
@@ -144,7 +164,7 @@ export const RIPPLE_SKINS: RippleSkin[] = [
   {
     id: 'hathi-chef',
     name: 'Chef Dr. Hathi',
-    unlockCost: 80,
+    unlockCost: 180,
     coreColor: '#f6cca8',
     midColor: '#e6a575',
     glowColor: '#a7f3d0',
@@ -152,28 +172,6 @@ export const RIPPLE_SKINS: RippleSkin[] = [
     hatColor: '#ffffff',
     glassesColor: '#0f172a',
     isHathi: true,
-  },
-  {
-    id: 'hathi-royal',
-    name: 'Festival Dr. Hathi',
-    unlockCost: 140,
-    coreColor: '#f4c7a1',
-    midColor: '#e8a87c',
-    glowColor: '#fda4af',
-    ringColor: 'rgba(244, 63, 94, 0.42)',
-    hatColor: '#f59e0b',
-    glassesColor: '#78350f',
-    isHathi: true,
-  },
-  {
-    id: 'classic-water',
-    name: 'Singing Bowl Ripple',
-    unlockCost: 200,
-    coreColor: '#164d59',
-    midColor: '#2c8c90',
-    glowColor: '#84e3d6',
-    ringColor: 'rgba(79, 179, 162, 0.5)',
-    isHathi: false,
   },
 ];
 

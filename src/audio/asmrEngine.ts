@@ -306,25 +306,34 @@ class AsmrAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || this.sfxVolume <= 0.01) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(240, now);
-    osc.frequency.linearRampToValueAtTime(110, now + 0.28);
+    // Iconic comical TMKOC-style low tuba/trombone "wah-wah-wah" descent
+    const notes = [
+      { freq: 233.08, drop: 207.65, start: 0, dur: 0.16 },
+      { freq: 207.65, drop: 185.0, start: 0.17, dur: 0.16 },
+      { freq: 185.0, drop: 123.47, start: 0.34, dur: 0.34 },
+    ];
+    for (const n of notes) {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      const t0 = now + n.start;
+      osc.frequency.setValueAtTime(n.freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(n.drop, t0 + n.dur);
 
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 600;
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(520, t0);
 
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.22, now + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.linearRampToValueAtTime(0.24, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + n.dur);
 
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.sfxGain);
-    osc.start(now);
-    osc.stop(now + 0.32);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(t0);
+      osc.stop(t0 + n.dur + 0.02);
+    }
   }
 
   public playLevelUp(): void {

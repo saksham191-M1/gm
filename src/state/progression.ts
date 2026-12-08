@@ -16,7 +16,7 @@ export interface PlayerProgress {
   bgmEnabled: boolean;
 }
 
-const STORAGE_KEY = 'zen-ripple-progress-v2';
+const STORAGE_KEY = 'zen-ripple-progress-v3';
 
 export const ZEN_PASS_24H_ADS = 5;
 export const ZEN_PASS_PERM_ADS = 15;
@@ -26,9 +26,9 @@ export function getDefaultProgress(): PlayerProgress {
   return {
     dewdrops: 30,
     unlockedThemes: ['hathi-feast'],
-    unlockedSkins: ['hathi-face'],
+    unlockedSkins: ['classic-hole'],
     activeThemeId: 'hathi-feast',
-    activeSkinId: 'hathi-face',
+    activeSkinId: 'classic-hole',
     discoveredItems: [],
     dailyStreak: 0,
     lastDailyDate: null,
@@ -52,8 +52,8 @@ export function loadProgress(): PlayerProgress {
     if (!merged.unlockedThemes.includes('hathi-feast')) {
       merged.unlockedThemes = ['hathi-feast', ...merged.unlockedThemes];
     }
-    if (!merged.unlockedSkins.includes('hathi-face')) {
-      merged.unlockedSkins = ['hathi-face', ...merged.unlockedSkins];
+    if (!merged.unlockedSkins.includes('classic-hole')) {
+      merged.unlockedSkins = ['classic-hole', ...merged.unlockedSkins];
     }
     return merged;
   } catch {

@@ -582,6 +582,11 @@ export function renderGameScene(
     ctx.restore();
   }
 
+  // Draw 3D Feast Hole underneath items so falling food drops INTO the hole
+  if (!skin.isHathi) {
+    drawClassicRipple(ctx, state.ripple, skin, time, state.hurtTimer);
+  }
+
   // Draw food items sorted by Y for 2.5D depth
   const sorted = [...state.items].sort((a, b) => a.y - b.y);
   for (const item of sorted) {
@@ -589,11 +594,9 @@ export function renderGameScene(
     drawFoodItem(ctx, item, isLockedBySize, time);
   }
 
-  // Draw Dr. Hathi or Ripple cursor on top so face is always crisp and expressive
+  // Draw Dr. Hathi cursor on top if selected
   if (skin.isHathi) {
     drawHathiCursor(ctx, state.ripple, skin, time, state.hurtTimer, state.memeBubbleTimer);
-  } else {
-    drawClassicRipple(ctx, state.ripple, skin, time);
   }
 
   // Draw particles
@@ -928,17 +931,19 @@ function drawClassicRipple(
   ctx: CanvasRenderingContext2D,
   ripple: RippleState,
   skin: RippleSkin,
-  time: number
+  time: number,
+  hurtTimer = 0
 ): void {
   const { x, y, radius } = ripple;
   const magnetOn = ripple.magnetUntil > performance.now();
 
   ctx.save();
+  // Pulsing outer attractor rings
   for (let i = 0; i < 3; i++) {
     const phase = (time * 0.55 + i * 0.33) % 1;
-    const rr = radius + phase * (magnetOn ? 46 : 32);
-    ctx.strokeStyle = skin.ringColor;
-    ctx.globalAlpha = (1 - phase) * (magnetOn ? 0.8 : 0.55);
+    const rr = radius + phase * (magnetOn ? 46 : 30);
+    ctx.strokeStyle = hurtTimer > 0 ? 'rgba(239, 68, 68, 0.7)' : skin.ringColor;
+    ctx.globalAlpha = (1 - phase) * (magnetOn ? 0.85 : 0.55);
     ctx.lineWidth = magnetOn ? 2.8 : 2;
     ctx.beginPath();
     ctx.arc(x, y, rr, 0, Math.PI * 2);
@@ -946,21 +951,43 @@ function drawClassicRipple(
   }
 
   ctx.globalAlpha = 1;
-  const grad = ctx.createRadialGradient(x, y, 4, x, y, radius + 6);
-  grad.addColorStop(0, skin.coreColor);
-  grad.addColorStop(0.58, skin.midColor);
-  grad.addColorStop(0.88, skin.glowColor);
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
 
-  ctx.fillStyle = grad;
+  // 3D recessed outer bevel rim
+  const rimGrad = ctx.createLinearGradient(x - radius, y - radius, x + radius, y + radius);
+  rimGrad.addColorStop(0, hurtTimer > 0 ? '#fca5a5' : skin.glowColor);
+  rimGrad.addColorStop(0.5, skin.midColor);
+  rimGrad.addColorStop(1, '#020617');
+  ctx.fillStyle = rimGrad;
   ctx.beginPath();
-  ctx.arc(x, y, radius + 6, 0, Math.PI * 2);
+  ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
-  ctx.lineWidth = 2 + ripple.levelPulse * 3;
+  // Deep 3D hole abyss center
+  const abyssGrad = ctx.createRadialGradient(x, y - radius * 0.12, 2, x, y, radius * 0.92);
+  abyssGrad.addColorStop(0, '#020617');
+  abyssGrad.addColorStop(0.65, skin.coreColor);
+  abyssGrad.addColorStop(0.92, skin.midColor);
+  abyssGrad.addColorStop(1, 'rgba(15, 23, 42, 0.9)');
+  ctx.fillStyle = abyssGrad;
   ctx.beginPath();
-  ctx.arc(x, y, radius * 0.88, 0, Math.PI * 2);
+  ctx.arc(x, y, radius * 0.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle swirling depth arcs inside the hole
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.lineWidth = 1.6;
+  for (let s = 0; s < 2; s++) {
+    const a = time * 2.1 + s * Math.PI;
+    ctx.beginPath();
+    ctx.arc(x, y, radius * (0.45 + s * 0.2), a, a + 1.2);
+    ctx.stroke();
+  }
+
+  // Crisp glowing rim highlight
+  ctx.strokeStyle = hurtTimer > 0 ? '#ef4444' : skin.glowColor;
+  ctx.lineWidth = 2.5 + ripple.levelPulse * 3 + (hurtTimer > 0 ? 2 : 0);
+  ctx.beginPath();
+  ctx.arc(x, y, radius * 0.94, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 }
@@ -1032,108 +1059,179 @@ function drawFoodItem(
 
   switch (template.shape) {
     case 'gulab': {
-      const g = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 1, 0, 0, r);
-      g.addColorStop(0, template.accent);
-      g.addColorStop(1, template.color);
+      // Rich glossy caramelized Gulab Jamun with pistachio speck
+      const g = ctx.createRadialGradient(-r * 0.32, -r * 0.32, 1, 0, 0, r);
+      g.addColorStop(0, '#d97706');
+      g.addColorStop(0.55, template.color);
+      g.addColorStop(1, '#451a03');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.strokeStyle = 'rgba(69, 26, 3, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      // Syrupy gloss
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
       ctx.beginPath();
-      ctx.arc(-r * 0.3, -r * 0.3, r * 0.22, 0, Math.PI * 2);
+      ctx.ellipse(-r * 0.32, -r * 0.32, r * 0.28, r * 0.16, -0.5, 0, Math.PI * 2);
       ctx.fill();
+      // Pistachio fleck
+      ctx.fillStyle = '#4ade80';
+      ctx.fillRect(r * 0.12, -r * 0.22, r * 0.18, r * 0.1);
       break;
     }
     case 'ladoo': {
-      ctx.fillStyle = template.color;
+      // Textured Motichoor Ladoo with boondi pearls & cashew sliver
+      const g = ctx.createRadialGradient(-r * 0.25, -r * 0.25, 2, 0, 0, r);
+      g.addColorStop(0, '#fcd34d');
+      g.addColorStop(0.65, template.color);
+      g.addColorStop(1, '#b45309');
+      ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = template.accent;
-      for (let i = 0; i < 4; i++) {
-        const a = i * 1.5;
+      ctx.fillStyle = '#ea580c';
+      for (let i = 0; i < 7; i++) {
+        const a = i * 0.9;
+        const rad = i === 0 ? 0 : r * 0.48;
         ctx.beginPath();
-        ctx.arc(Math.cos(a) * r * 0.42, Math.sin(a) * r * 0.42, r * 0.16, 0, Math.PI * 2);
+        ctx.arc(Math.cos(a) * rad, Math.sin(a) * rad, r * 0.15, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.fillStyle = '#fef3c7';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.15, -r * 0.25, r * 0.22, r * 0.1, 0.4, 0, Math.PI * 2);
+      ctx.fill();
       break;
     }
     case 'samosa': {
-      ctx.fillStyle = template.color;
+      // 3D Crispy Golden Samosa with crimped pastry edge & toasted spots
+      const g = ctx.createLinearGradient(-r, -r, r, r);
+      g.addColorStop(0, '#fbbf24');
+      g.addColorStop(0.6, template.color);
+      g.addColorStop(1, '#92400e');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.moveTo(0, -r * 0.95);
-      ctx.lineTo(r * 0.92, r * 0.72);
-      ctx.lineTo(-r * 0.92, r * 0.72);
-      ctx.closePath();
+      ctx.moveTo(0, -r * 1.0);
+      ctx.quadraticCurveTo(r * 0.95, r * 0.1, r * 0.88, r * 0.72);
+      ctx.quadraticCurveTo(0, r * 0.88, -r * 0.88, r * 0.72);
+      ctx.quadraticCurveTo(-r * 0.95, r * 0.1, 0, -r * 1.0);
       ctx.fill();
-      ctx.fillStyle = template.accent;
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Pastry fold ridge
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(0, -r * 0.58);
-      ctx.lineTo(r * 0.5, r * 0.45);
-      ctx.lineTo(-r * 0.5, r * 0.45);
-      ctx.closePath();
+      ctx.moveTo(0, -r * 0.7);
+      ctx.lineTo(0, r * 0.55);
+      ctx.stroke();
+      // Crispy blister dots
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.arc(-r * 0.3, r * 0.2, r * 0.08, 0, Math.PI * 2);
+      ctx.arc(r * 0.32, r * 0.25, r * 0.09, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
     case 'jalebi': {
-      ctx.strokeStyle = template.color;
-      ctx.lineWidth = Math.max(3, r * 0.24);
+      // Glossy syrupy Jalebi coil with highlight
+      ctx.strokeStyle = '#c2410c';
+      ctx.lineWidth = Math.max(4, r * 0.28);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      for (let a = 0; a < Math.PI * 4.5; a += 0.3) {
-        const sr = (a / (Math.PI * 4.5)) * r * 0.85;
+      for (let a = 0; a < Math.PI * 4.5; a += 0.25) {
+        const sr = (a / (Math.PI * 4.5)) * r * 0.88;
         const px = Math.cos(a) * sr;
         const py = Math.sin(a) * sr;
         if (a === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
       ctx.stroke();
+
+      ctx.strokeStyle = '#fb923c';
+      ctx.lineWidth = Math.max(2.2, r * 0.16);
+      ctx.stroke();
       break;
     }
     case 'momo': {
-      ctx.fillStyle = template.color;
+      // Realistic steamed Momo dumpling with radial pleats & red chutney dot
+      const g = ctx.createRadialGradient(-r * 0.2, -r * 0.25, 2, 0, 0, r);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(1, '#e7e0d0');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.ellipse(0, r * 0.1, r * 0.95, r * 0.75, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, r * 0.08, r * 0.96, r * 0.78, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = template.accent;
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.strokeStyle = '#c4b89f';
+      ctx.lineWidth = 1.6;
       for (let p = -2; p <= 2; p++) {
         ctx.beginPath();
-        ctx.moveTo(0, -r * 0.45);
-        ctx.lineTo(p * r * 0.25, r * 0.15);
+        ctx.moveTo(0, -r * 0.42);
+        ctx.quadraticCurveTo(p * r * 0.16, -r * 0.05, p * r * 0.3, r * 0.26);
         ctx.stroke();
       }
+      // Red chutney dot on top
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.42, r * 0.14, 0, Math.PI * 2);
+      ctx.fill();
       break;
     }
     case 'dosa': {
-      ctx.fillStyle = template.color;
+      // Golden-roasted Masala Dosa cone with spiced potato filling peek
+      const g = ctx.createLinearGradient(-r, -r * 0.4, r, r * 0.4);
+      g.addColorStop(0, '#b45309');
+      g.addColorStop(0.5, '#f59e0b');
+      g.addColorStop(1, '#fde68a');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.moveTo(-r, -r * 0.38);
-      ctx.lineTo(r, 0);
-      ctx.lineTo(-r, r * 0.38);
+      ctx.moveTo(-r * 0.95, -r * 0.46);
+      ctx.lineTo(r * 1.0, 0);
+      ctx.lineTo(-r * 0.95, r * 0.46);
       ctx.closePath();
       ctx.fill();
-      ctx.fillStyle = template.accent;
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      // Potato masala peek inside open end
+      ctx.fillStyle = '#facc15';
       ctx.beginPath();
-      ctx.ellipse(-r * 0.6, 0, r * 0.22, r * 0.3, 0, 0, Math.PI * 2);
+      ctx.ellipse(-r * 0.78, 0, r * 0.22, r * 0.34, 0, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
     case 'biryani': {
-      // Copper pot + saffron rice top
-      ctx.fillStyle = template.color;
+      // Copper handi pot with saffron-white rice grains & coriander
+      ctx.fillStyle = '#92400e';
       ctx.beginPath();
       ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = template.accent;
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      ctx.fillStyle = '#fef3c7';
       ctx.beginPath();
-      ctx.arc(0, 0, r * 0.76, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
       ctx.fill();
+      // Saffron rice streaks
+      ctx.fillStyle = '#f59e0b';
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.05;
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * r * 0.35, Math.sin(a) * r * 0.35, r * 0.22, r * 0.1, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Fresh coriander & fried onion
       ctx.fillStyle = '#16a34a';
       ctx.beginPath();
-      ctx.arc(-r * 0.2, -r * 0.15, r * 0.15, 0, Math.PI * 2);
-      ctx.arc(r * 0.25, r * 0.1, r * 0.12, 0, Math.PI * 2);
+      ctx.arc(-r * 0.18, -r * 0.14, r * 0.14, 0, Math.PI * 2);
+      ctx.arc(r * 0.22, r * 0.12, r * 0.12, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
