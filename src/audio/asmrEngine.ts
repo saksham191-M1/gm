@@ -21,6 +21,11 @@ class AsmrAudioEngine {
   private ambientEnabled = false;
   private bgmEnabled = true;
 
+  private eatBuffer: AudioBuffer | null = null;
+  private hurtBuffer: AudioBuffer | null = null;
+  private clipsRequested = false;
+  private lastEatClipAt = 0;
+
   private noteIndex = 0;
   private lastCollectAt = 0;
 
@@ -53,9 +58,40 @@ class AsmrAudioEngine {
 
   public unlock(): void {
     const ctx = this.ensureContext();
+    if (ctx && !this.clipsRequested) {
+      this.clipsRequested = true;
+      void this.loadClip(ctx, '/sfx-hathi-start.mp3').then((buf) => {
+        if (buf) this.eatBuffer = buf;
+      });
+      void this.loadClip(ctx, '/sfx-hathi-end.mp3').then((buf) => {
+        if (buf) this.hurtBuffer = buf;
+      });
+    }
     if (ctx && this.bgmEnabled && this.bgmTimer === null) {
       this.startBgmLoop();
     }
+  }
+
+  private async loadClip(ctx: AudioContext, url: string): Promise<AudioBuffer | null> {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      return await ctx.decodeAudioData(arr);
+    } catch {
+      return null;
+    }
+  }
+
+  private playBufferClip(ctx: AudioContext, buf: AudioBuffer, gainLevel: number): void {
+    if (!this.sfxGain) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = gainLevel;
+    src.connect(g);
+    g.connect(this.sfxGain);
+    src.start(ctx.currentTime);
   }
 
   public setSfxVolume(vol: number): void {
@@ -210,6 +246,10 @@ class AsmrAudioEngine {
     if (!ctx || !this.sfxGain || this.sfxVolume <= 0.01) return;
 
     const now = ctx.currentTime;
+    if (this.eatBuffer && now - this.lastEatClipAt > 0.22) {
+      this.lastEatClipAt = now;
+      this.playBufferClip(ctx, this.eatBuffer, 0.72);
+    }
     if (now - this.lastCollectAt > 1.35) {
       this.noteIndex = 0;
     } else {
@@ -305,6 +345,10 @@ class AsmrAudioEngine {
   public playHurt(): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain || this.sfxVolume <= 0.01) return;
+    if (this.hurtBuffer) {
+      this.playBufferClip(ctx, this.hurtBuffer, 0.9);
+      return;
+    }
     const now = ctx.currentTime;
     // Iconic comical TMKOC-style low tuba/trombone "wah-wah-wah" descent
     const notes = [
