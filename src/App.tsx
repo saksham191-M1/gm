@@ -25,6 +25,7 @@ import {
   addExtraTime,
   boostRippleSize,
   createBoard,
+  isNearGoal,
   renderGameScene,
   stepGame,
   type ArcadeGoal,
@@ -33,8 +34,14 @@ import {
   type OrderTarget,
 } from './game/engine';
 import { DIORAMA_THEMES, RIPPLE_SKINS, getLevelCursorSkin, hashDateSeed } from './game/themes';
-import { isAdProviderAvailable, showAd, type AdPlacement } from './services/adService';
-import { trackEvent } from './services/analytics';
+import {
+  initAdSdk,
+  isAdProviderAvailable,
+  showAd,
+  updateAdConsent,
+  type AdPlacement,
+} from './services/adService';
+import { initAnalytics, trackEvent, updateAnalyticsConsent } from './services/analytics';
 import {
   applyBoardCompletion,
   canClaimDailyLogin,
@@ -63,6 +70,7 @@ interface HudSnapshot {
   levelGoal: ArcadeGoal;
   timeLeft: number;
   timeUp: boolean;
+  nearMiss: boolean;
 }
 
 export function App() {
@@ -93,11 +101,16 @@ export function App() {
     completed: false,
     score: 0,
     level: 1,
-    levelTargetScore: 250,
+    levelTargetScore: 170,
     levelGoal: { kind: 'score' },
-    timeLeft: 20,
+    timeLeft: 24,
     timeUp: false,
+    nearMiss: false,
   });
+
+  const [consecutiveFails, setConsecutiveFails] = useState(0);
+  const consecutiveFailsRef = useRef(0);
+  const levelStartScoreRef = useRef(0);
 
   const [showSoundMenu, setShowSoundMenu] = useState(false);
   const [sanctuaryTab, setSanctuaryTab] = useState<SanctuaryTab | null>(null);
@@ -147,7 +160,13 @@ export function App() {
       levelGoal: { ...state.levelGoal },
       timeLeft: Math.ceil(state.timeLeft),
       timeUp: state.timeUp,
+      nearMiss: isNearGoal(state, levelStartScoreRef.current),
     });
+  }, []);
+
+  useEffect(() => {
+    initAdSdk(progressRef.current.adConsentGiven);
+    initAnalytics(progressRef.current.adConsentGiven);
   }, []);
 
   const startBoard = useCallback(
@@ -155,7 +174,7 @@ export function App() {
       nextMode: GameMode,
       daily = false,
       themeOverrideId?: string,
-      arcadeOpts?: { level?: number; carryScore?: number }
+      arcadeOpts?: { level?: number; carryScore?: number; mercyEase?: boolean }
     ) => {
       const canvas = canvasRef.current;
       const w = canvas ? canvas.clientWidth : window.innerWidth;
@@ -165,11 +184,14 @@ export function App() {
         DIORAMA_THEMES[0];
 
       const seed = daily ? hashDateSeed(getTodayDateKey()) : undefined;
+      const mercyEase = arcadeOpts?.mercyEase ?? consecutiveFailsRef.current >= 2;
+      levelStartScoreRef.current = arcadeOpts?.carryScore ?? 0;
       const board = createBoard(theme, nextMode, w, h, {
         seed,
         isDaily: daily,
         level: arcadeOpts?.level,
         carryScore: arcadeOpts?.carryScore,
+        mercyEase,
       });
       gameRef.current = board;
       setMode(nextMode);
@@ -281,6 +303,8 @@ export function App() {
             },
             onOutOfChances: () => {
               asmrEngine.playGameOverMeme();
+              consecutiveFailsRef.current += 1;
+              setConsecutiveFails(consecutiveFailsRef.current);
               trackEvent('level_fail', { mode: state.mode, level: state.level, score: state.score });
               if (state.score > bestScore) {
                 setBestScore(state.score);
@@ -310,6 +334,8 @@ export function App() {
             },
             onComplete: () => {
               asmrEngine.playBoardClear();
+              consecutiveFailsRef.current = 0;
+              setConsecutiveFails(0);
               trackEvent('level_clear', { mode: state.mode, level: state.level, score: state.score });
               const base = state.isDaily ? 45 : state.mode === 'orders' ? 35 : 25;
               const { next, awarded } = applyBoardCompletion(progressRef.current, {
@@ -763,20 +789,28 @@ export function App() {
 
             <div className="mt-5 space-y-2.5">
               <button
-                onClick={() => startBoard('arcade', false)}
+                onClick={() =>
+                  startBoard('arcade', false, undefined, {
+                    level: hud.level,
+                    carryScore: levelStartScoreRef.current,
+                    mercyEase: consecutiveFails >= 2,
+                  })
+                }
                 className="w-full rounded-2xl bg-teal-600 px-4 py-3.5 text-base font-bold text-white hover:bg-teal-700 transition shadow-md"
               >
-                Try Again
+                {consecutiveFails >= 2 ? 'Try Again (Easier Retry)' : 'Try Again'}
               </button>
               {adAvailable && (
                 <>
-                  <button
-                    onClick={() => triggerAd('extra-time-arcade')}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 px-4 py-2.5 text-xs font-semibold hover:bg-amber-100 transition"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    Revive with +15s (Watch Ad)
-                  </button>
+                  {hud.nearMiss && (
+                    <button
+                      onClick={() => triggerAd('extra-time-arcade')}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 px-4 py-2.5 text-xs font-semibold hover:bg-amber-100 transition"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      So Close! Revive with +15s (Watch Ad)
+                    </button>
+                  )}
                   <button
                     onClick={() => triggerAd('skip-level-arcade')}
                     className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-100 text-slate-700 px-4 py-2.5 text-xs font-semibold hover:bg-slate-200 transition"
@@ -940,17 +974,33 @@ export function App() {
           <p className="font-semibold text-slate-900">Privacy &amp; Game Preferences</p>
           <p className="mt-1">
             We save your progress locally and use optional ads when enabled. Accept to continue with
-            standard ad preferences.
+            standard ad preferences.{' '}
+            <a
+              href="/privacy.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-teal-700 underline hover:text-teal-800"
+            >
+              Privacy Policy
+            </a>
           </p>
           <div className="mt-3 flex justify-end gap-2">
             <button
-              onClick={() => setProgress((p) => ({ ...p, adConsentGiven: false }))}
+              onClick={() => {
+                updateAdConsent(false);
+                updateAnalyticsConsent(false);
+                setProgress((p) => ({ ...p, adConsentGiven: false }));
+              }}
               className="rounded-xl bg-slate-100 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-200"
             >
               Essential Only
             </button>
             <button
-              onClick={() => setProgress((p) => ({ ...p, adConsentGiven: true }))}
+              onClick={() => {
+                updateAdConsent(true);
+                updateAnalyticsConsent(true);
+                setProgress((p) => ({ ...p, adConsentGiven: true }));
+              }}
               className="rounded-xl bg-teal-600 px-3.5 py-1.5 font-semibold text-white hover:bg-teal-700"
             >
               Accept

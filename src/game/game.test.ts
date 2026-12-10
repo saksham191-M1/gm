@@ -4,6 +4,7 @@ import {
   addExtraTime,
   canCollectBySize,
   createBoard,
+  isNearGoal,
   stepGame,
 } from './engine';
 import {
@@ -113,9 +114,9 @@ describe('Zen Ripple core logic', () => {
   });
 
   it('handles Feast Level timer pressure, extra time, and 2x rate boost', () => {
-    const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 2, carryScore: 250 });
+    const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 2, carryScore: 170 });
     expect(state.level).toBe(2);
-    expect(state.levelTargetScore).toBe(680);
+    expect(state.levelTargetScore).toBe(400);
 
     state.timeLeft = 0.01;
     stepGame(state, 0.05, 1000, {
@@ -151,5 +152,63 @@ describe('Zen Ripple core logic', () => {
     const day2 = claimDailyLogin(day1.next, { todayKey: '2026-12-10', yesterdayKey: '2026-12-09' });
     expect(day2.awarded).toBe(30);
     expect(day2.next.dailyStreak).toBe(2);
+  });
+
+  it('gates +15s revive ad to near-misses and eases after mercyEase', () => {
+    const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 1 });
+    state.score = 100; // 100 / 170 = 58% -> not near-miss
+    expect(isNearGoal(state, 0)).toBe(false);
+    state.score = 135; // 135 / 170 = 79% -> near-miss!
+    expect(isNearGoal(state, 0)).toBe(true);
+
+    const eased = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 4, mercyEase: true });
+    expect(eased.levelTargetScore).toBeLessThan(350);
+    expect(eased.timeLeft).toBeGreaterThan(24);
+  });
+
+  it('keeps score levels 1, 4, and 7 winnable in bot simulation (never 0%)', () => {
+    const simulateLevel = (level: number, runs = 15): number => {
+      let wins = 0;
+      for (let r = 0; r < runs; r++) {
+        const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level });
+        let nowMs = 1000;
+        const dt = 1 / 30;
+        while (!state.completed && !state.timeUp) {
+          // Bot chases nearest collectible good item and avoids negative items
+          let bestTarget = null as null | (typeof state.items)[number];
+          let bestDist = Infinity;
+          for (const it of state.items) {
+            if (it.penalty || it.isHazard || it.collecting) continue;
+            if (!canCollectBySize(it.template.radius, state.ripple.radius)) continue;
+            const d = Math.hypot(it.x - state.ripple.x, it.y - state.ripple.y);
+            if (d < bestDist) {
+              bestDist = d;
+              bestTarget = it;
+            }
+          }
+          if (bestTarget) {
+            const dx = bestTarget.x - state.ripple.tx;
+            const dy = bestTarget.y - state.ripple.ty;
+            const step = 420 * dt;
+            const d = Math.hypot(dx, dy) || 1;
+            state.ripple.tx += (dx / d) * Math.min(step, d);
+            state.ripple.ty += (dy / d) * Math.min(step, d);
+          }
+          nowMs += dt * 1000;
+          stepGame(state, dt, nowMs, {
+            onCollect: () => {},
+            onBounce: () => {},
+            onLevelUp: () => {},
+            onComplete: () => {},
+          });
+        }
+        if (state.completed) wins++;
+      }
+      return wins / runs;
+    };
+
+    expect(simulateLevel(1)).toBeGreaterThanOrEqual(0.6);
+    expect(simulateLevel(4)).toBeGreaterThan(0.2);
+    expect(simulateLevel(7)).toBeGreaterThan(0.1);
   });
 });

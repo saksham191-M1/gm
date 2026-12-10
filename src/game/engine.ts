@@ -127,7 +127,7 @@ export interface GameState {
 }
 
 export function getLevelGoal(level: number): number {
-  return 250 + (level - 1) * 180;
+  return 170 + (level - 1) * 60;
 }
 
 export interface StepCallbacks {
@@ -154,7 +154,7 @@ export function createBoard(
   mode: GameMode,
   width: number,
   height: number,
-  options?: { seed?: number; isDaily?: boolean; level?: number; carryScore?: number }
+  options?: { seed?: number; isDaily?: boolean; level?: number; carryScore?: number; mercyEase?: boolean }
 ): GameState {
   const rng = mulberry32(options?.seed ?? Date.now());
   const cx = width / 2;
@@ -242,21 +242,26 @@ export function createBoard(
 
   const level = options?.level ?? 1;
   const carryScore = options?.carryScore ?? 0;
+  const mercy = Boolean(options?.mercyEase);
 
   let levelGoal: ArcadeGoal = { kind: 'score' };
   const cycle = (level - 1) % 3;
   if (cycle === 1 && theme.items.length > 0) {
     const target = theme.items[level % theme.items.length];
+    const baseCount = 8 + Math.min(4, Math.floor(level / 2));
     levelGoal = {
       kind: 'collect_item',
       targetItemId: target.id,
       targetItemLabel: target.label,
-      targetCount: 10 + Math.min(4, Math.floor(level / 2)),
+      targetCount: mercy ? Math.max(4, Math.floor(baseCount * 0.85)) : baseCount,
       collectedCount: 0,
     };
   } else if (cycle === 2) {
     levelGoal = { kind: 'reach_tier' };
   }
+
+  const rawGoal = getLevelGoal(level);
+  const adjustedGoal = mercy ? Math.round(rawGoal * 0.85) : rawGoal;
 
   return {
     width,
@@ -271,7 +276,7 @@ export function createBoard(
       targetRadius: TIER_RADII[1],
       tier: 1,
       xp: 0,
-      xpToNext: 16,
+      xpToNext: 12,
       magnetUntil: 0,
       levelPulse: 0,
       mouthOpen: 0,
@@ -288,9 +293,9 @@ export function createBoard(
     isDaily: Boolean(options?.isDaily),
     score: carryScore,
     level,
-    levelTargetScore: carryScore + getLevelGoal(level),
+    levelTargetScore: carryScore + adjustedGoal,
     levelGoal,
-    timeLeft: 20 + Math.min(8, (level - 1) * 2),
+    timeLeft: 24 + Math.min(10, (level - 1) * 2) + (mercy ? 5 : 0),
     timeUp: false,
     doubleRateUntil: 0,
     hearts: 3,
@@ -303,6 +308,20 @@ export function createBoard(
     memeBubbleTimer: 0,
     themeItems: theme.items,
   };
+}
+
+export function isNearGoal(state: GameState, levelStartScore = 0): boolean {
+  if (state.levelGoal.kind === 'collect_item') {
+    const target = state.levelGoal.targetCount ?? 1;
+    const got = state.levelGoal.collectedCount ?? 0;
+    return got / target >= 0.75;
+  }
+  if (state.levelGoal.kind === 'reach_tier') {
+    return state.ripple.tier >= 2 && state.ripple.xp >= 6;
+  }
+  const goalSpan = Math.max(1, state.levelTargetScore - levelStartScore);
+  const earned = Math.max(0, state.score - levelStartScore);
+  return earned / goalSpan >= 0.75;
 }
 
 export function isArcadeGoalComplete(state: GameState): boolean {
@@ -340,7 +359,7 @@ export function boostRippleSize(state: GameState, onLevelUp?: (tier: 1 | 2 | 3) 
     ripple.tier = (ripple.tier + 1) as 1 | 2 | 3;
     ripple.targetRadius = Math.max(ripple.targetRadius, TIER_RADII[ripple.tier]);
     ripple.xp = 0;
-    ripple.xpToNext = ripple.tier === 2 ? 24 : 999;
+    ripple.xpToNext = ripple.tier === 2 ? 18 : 999;
     ripple.levelPulse = 1;
     onLevelUp?.(ripple.tier);
   } else {
@@ -475,8 +494,8 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
       item.rotation += clampedDt * 1.4;
       if (item.x < 24 || item.x > state.width - 24) item.vx *= -1;
       if (item.y > state.height + 40) {
-        // Rush-time pressure: missing good food in the last 10s deducts -3 pts
-        if (state.timeLeft <= 10 && !item.penalty && !item.isHazard && state.score > 0) {
+        // Rush-time miss penalty only on later levels (Level 5+) so early levels stay fair
+        if (state.level >= 5 && state.timeLeft <= 10 && !item.penalty && !item.isHazard && state.score > 0) {
           state.score = Math.max(0, state.score - 3);
           state.floatingTexts.push({
             x: item.x,
