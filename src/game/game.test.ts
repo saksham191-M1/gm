@@ -133,4 +133,23 @@ describe('Zen Ripple core logic', () => {
     activateDoubleRate(state, 15000);
     expect(state.doubleRateUntil).toBeGreaterThan(0);
   });
+
+  it('cycles varied arcade level goals and 7-day login calendar rewards', () => {
+    const lv1 = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 1 });
+    const lv2 = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 2 });
+    const lv3 = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 3 });
+
+    expect(lv1.levelGoal.kind).toBe('score');
+    expect(lv2.levelGoal.kind).toBe('collect_item');
+    expect(lv3.levelGoal.kind).toBe('reach_tier');
+
+    const p = getDefaultProgress();
+    const day1 = claimDailyLogin(p, { todayKey: '2026-12-09', yesterdayKey: '2026-12-08' });
+    expect(day1.awarded).toBe(20);
+    expect(day1.next.dailyStreak).toBe(1);
+
+    const day2 = claimDailyLogin(day1.next, { todayKey: '2026-12-10', yesterdayKey: '2026-12-09' });
+    expect(day2.awarded).toBe(30);
+    expect(day2.next.dailyStreak).toBe(2);
+  });
 });
