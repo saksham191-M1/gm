@@ -59,12 +59,19 @@ describe('Zen Ripple core logic', () => {
     expect(hasActiveZenPass(p, now + 999_999_999_999)).toBe(true);
   });
 
-  it('applies 1.5x treats and disables interstitials when Zen Pass is active', () => {
-    let p = { ...getDefaultProgress(), boardsCleared: 3 };
-    expect(shouldShowInterstitial(p)).toBe(true);
+  it('applies 1.5x treats, 3-board grace period, and 3-min interstitial cap', () => {
+    const now = 1_700_000_000_000;
+    let p = { ...getDefaultProgress(), boardsCleared: 2 };
+    expect(shouldShowInterstitial(p, now)).toBe(false); // grace period
+
+    p = { ...p, boardsCleared: 3, lastInterstitialAt: now - 60_000 };
+    expect(shouldShowInterstitial(p, now)).toBe(false); // within 3-min cooldown
+
+    p = { ...p, lastInterstitialAt: now - 200_000 };
+    expect(shouldShowInterstitial(p, now)).toBe(true);
 
     p = { ...p, zenPassPermanent: true };
-    expect(shouldShowInterstitial(p)).toBe(false);
+    expect(shouldShowInterstitial(p, now)).toBe(false);
 
     const { awarded } = applyBoardCompletion(p, {
       baseDewdrops: 25,
@@ -74,9 +81,9 @@ describe('Zen Ripple core logic', () => {
     expect(awarded).toBe(38);
   });
 
-  it('cuts score by 5 or 10 on negative drops and rotates level cursors including Gian', () => {
+  it('cuts score by 5 or 10 on negative drops and rotates original level cursors', () => {
     const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 3, carryScore: 50 });
-    expect(getLevelCursorSkin(3, RIPPLE_SKINS[0]).id).toBe('gian-face');
+    expect(getLevelCursorSkin(3, RIPPLE_SKINS[0]).id).toBe('chai-uncle');
 
     const chilli = NEGATIVE_DROP_ITEMS[1];
     state.items.push({

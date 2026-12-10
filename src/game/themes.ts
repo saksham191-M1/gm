@@ -51,13 +51,13 @@ export interface RippleSkin {
   hatColor?: string;
   glassesColor?: string;
   isHathi?: boolean;
-  characterKind?: 'hole' | 'hathi' | 'gian' | 'motu';
+  characterKind?: 'hole' | 'chef' | 'uncle' | 'spirit';
 }
 
 export const DIORAMA_THEMES: DioramaTheme[] = [
   {
-    id: 'hathi-feast',
-    name: "Dr. Hathi's Feast",
+    id: 'street-feast',
+    name: 'Grand Street Feast',
     subtitle: 'Samosas, jalebi, gulab jamun & royal biryani',
     unlockCost: 0,
     bgInner: '#fdf4e7',
@@ -152,38 +152,40 @@ export const RIPPLE_SKINS: RippleSkin[] = [
     isHathi: false,
   },
   {
-    id: 'hathi-face',
-    name: 'Dr. Hathi (Classic)',
+    id: 'chef-golgappa',
+    name: 'Chef Golgappa',
     unlockCost: 120,
     coreColor: '#f4c7a1',
     midColor: '#e8a87c',
     glowColor: '#fde68a',
     ringColor: 'rgba(245, 158, 11, 0.45)',
+    hatColor: '#ffffff',
     glassesColor: '#1e293b',
     isHathi: true,
-    characterKind: 'hathi',
+    characterKind: 'chef',
   },
   {
-    id: 'gian-face',
-    name: 'Gian (Giyan)',
+    id: 'chai-uncle',
+    name: 'Chai Uncle',
     unlockCost: 160,
     coreColor: '#f7cba4',
     midColor: '#e59a68',
     glowColor: '#fb923c',
     ringColor: 'rgba(249, 115, 22, 0.5)',
+    glassesColor: '#78350f',
     isHathi: true,
-    characterKind: 'gian',
+    characterKind: 'uncle',
   },
   {
-    id: 'motu-face',
-    name: 'Motu (Samosa Lover)',
+    id: 'mochi-spirit',
+    name: 'Mochi Spirit',
     unlockCost: 200,
-    coreColor: '#f6cca8',
-    midColor: '#e29868',
-    glowColor: '#ef4444',
-    ringColor: 'rgba(239, 68, 68, 0.45)',
+    coreColor: '#fbcfe8',
+    midColor: '#f472b6',
+    glowColor: '#fdf2f8',
+    ringColor: 'rgba(244, 114, 182, 0.45)',
     isHathi: true,
-    characterKind: 'motu',
+    characterKind: 'spirit',
   },
 ];
 
@@ -217,7 +219,7 @@ export const NEGATIVE_DROP_ITEMS: Array<{ template: ItemTemplate; penalty: numbe
 ];
 
 export function getLevelCursorSkin(level: number, fallback: RippleSkin): RippleSkin {
-  const order = ['classic-hole', 'hathi-face', 'gian-face', 'motu-face'];
+  const order = ['classic-hole', 'chef-golgappa', 'chai-uncle', 'mochi-spirit'];
   const id = order[(level - 1) % order.length];
   return RIPPLE_SKINS.find((s) => s.id === id) ?? fallback;
 }

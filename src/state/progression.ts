@@ -14,20 +14,23 @@ export interface PlayerProgress {
   sfxVolume: number;
   ambientEnabled: boolean;
   bgmEnabled: boolean;
+  failSoundEnabled: boolean;
+  lastInterstitialAt: number;
 }
 
-const STORAGE_KEY = 'zen-ripple-progress-v3';
+const STORAGE_KEY = 'zen-ripple-progress-v4';
 
 export const ZEN_PASS_24H_ADS = 5;
-export const ZEN_PASS_PERM_ADS = 15;
+export const ZEN_PASS_PERM_ADS = 50;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const INTERSTITIAL_COOLDOWN_MS = 3 * 60 * 1000;
 
 export function getDefaultProgress(): PlayerProgress {
   return {
     dewdrops: 30,
-    unlockedThemes: ['hathi-feast'],
+    unlockedThemes: ['street-feast'],
     unlockedSkins: ['classic-hole'],
-    activeThemeId: 'hathi-feast',
+    activeThemeId: 'street-feast',
     activeSkinId: 'classic-hole',
     discoveredItems: [],
     dailyStreak: 0,
@@ -39,6 +42,8 @@ export function getDefaultProgress(): PlayerProgress {
     sfxVolume: 0.75,
     ambientEnabled: false,
     bgmEnabled: true,
+    failSoundEnabled: true,
+    lastInterstitialAt: 0,
   };
 }
 
@@ -49,8 +54,8 @@ export function loadProgress(): PlayerProgress {
     if (!raw) return getDefaultProgress();
     const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
     const merged = { ...getDefaultProgress(), ...parsed };
-    if (!merged.unlockedThemes.includes('hathi-feast')) {
-      merged.unlockedThemes = ['hathi-feast', ...merged.unlockedThemes];
+    if (!merged.unlockedThemes.includes('street-feast')) {
+      merged.unlockedThemes = ['street-feast', ...merged.unlockedThemes];
     }
     if (!merged.unlockedSkins.includes('classic-hole')) {
       merged.unlockedSkins = ['classic-hole', ...merged.unlockedSkins];
@@ -97,7 +102,13 @@ export function recordZenPassAdWatch(progress: PlayerProgress, now = Date.now())
 }
 
 export function shouldShowInterstitial(progress: PlayerProgress, now = Date.now()): boolean {
-  return !hasActiveZenPass(progress, now);
+  if (hasActiveZenPass(progress, now)) return false;
+  if (progress.boardsCleared < 3) return false;
+  if (progress.boardsCleared % 3 !== 0) return false;
+  if (progress.lastInterstitialAt > 0 && now - progress.lastInterstitialAt < INTERSTITIAL_COOLDOWN_MS) {
+    return false;
+  }
+  return true;
 }
 
 export function getTodayDateKey(now = new Date()): string {

@@ -54,6 +54,49 @@ export const AD_DESCRIPTIONS: Record<AdPlacement, Omit<AdRequest, 'placement'>> 
   'post-board-interstitial': {
     title: 'Short Break',
     subtitle: 'Earn a Zen Pass via ads anytime for zero interruptions',
-    durationSec: 2,
+    durationSec: 4,
   },
 };
+
+interface H5Window extends Window {
+  adBreak?: (opts: {
+    type: 'reward' | 'next';
+    name: string;
+    beforeReward?: (showAdFn: () => void) => void;
+    adViewed?: () => void;
+    adDismissed?: () => void;
+    afterAd?: () => void;
+  }) => void;
+}
+
+/**
+ * Attempts to trigger a real platform Ad SDK (Google H5 Games Ads) if present.
+ * Returns true if the platform SDK handled the ad; false to fall back to dev AdOverlay.
+ */
+export function tryPlatformAd(
+  placement: AdPlacement,
+  onRewarded: () => void,
+  onClosed?: () => void
+): boolean {
+  if (typeof window === 'undefined') return false;
+  const w = window as H5Window;
+  if (typeof w.adBreak !== 'function') return false;
+
+  if (placement === 'post-board-interstitial') {
+    w.adBreak({
+      type: 'next',
+      name: placement,
+      afterAd: () => onClosed?.(),
+    });
+    return true;
+  }
+
+  w.adBreak({
+    type: 'reward',
+    name: placement,
+    beforeReward: (showAdFn) => showAdFn(),
+    adViewed: () => onRewarded(),
+    adDismissed: () => onClosed?.(),
+  });
+  return true;
+}

@@ -32,6 +32,7 @@ import {
 } from './game/engine';
 import { DIORAMA_THEMES, RIPPLE_SKINS, getLevelCursorSkin, hashDateSeed } from './game/themes';
 import type { AdPlacement } from './services/adService';
+import { tryPlatformAd } from './services/adService';
 import {
   applyBoardCompletion,
   getTodayDateKey,
@@ -64,6 +65,8 @@ export function App() {
   const keysRef = useRef<Set<string>>(new Set());
 
   const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
   const [mode, setMode] = useState<GameMode>('arcade');
   const [isDailyBoard, setIsDailyBoard] = useState(false);
   const [bestScore, setBestScore] = useState<number>(() => {
@@ -108,7 +111,8 @@ export function App() {
     asmrEngine.setSfxVolume(progress.sfxVolume);
     asmrEngine.setAmbient(progress.ambientEnabled);
     asmrEngine.setBgm(progress.bgmEnabled);
-  }, [progress.sfxVolume, progress.ambientEnabled, progress.bgmEnabled]);
+    asmrEngine.setFailSoundEnabled(progress.failSoundEnabled);
+  }, [progress.sfxVolume, progress.ambientEnabled, progress.bgmEnabled, progress.failSoundEnabled]);
 
   const syncHudFromState = useCallback((state: GameState) => {
     const now = performance.now();
@@ -255,9 +259,6 @@ export function App() {
               setProgress((prev) => ({ ...prev, dewdrops: prev.dewdrops + treatsEarned }));
               setLastAwarded(treatsEarned);
               syncHudFromState(state);
-              if (shouldShowInterstitial(progress)) {
-                setActiveAd('post-board-interstitial');
-              }
             },
             onLevelUp: () => {
               asmrEngine.playLevelUp();
@@ -266,18 +267,19 @@ export function App() {
             onComplete: () => {
               asmrEngine.playBoardClear();
               const base = state.isDaily ? 45 : state.mode === 'orders' ? 35 : 25;
-              setProgress((prev) => {
-                const { next, awarded } = applyBoardCompletion(prev, {
-                  baseDewdrops: base,
-                  isDaily: state.isDaily,
-                  todayKey: getTodayDateKey(),
-                });
-                setLastAwarded(awarded);
-                return next;
+              const { next, awarded } = applyBoardCompletion(progressRef.current, {
+                baseDewdrops: base,
+                isDaily: state.isDaily,
+                todayKey: getTodayDateKey(),
               });
+              const nowMs = Date.now();
+              const showAd = state.mode !== 'zen' && shouldShowInterstitial(next, nowMs);
+              const finalNext = showAd ? { ...next, lastInterstitialAt: nowMs } : next;
+              setProgress(finalNext);
+              setLastAwarded(awarded);
               syncHudFromState(state);
-              if (shouldShowInterstitial(progress)) {
-                setActiveAd('post-board-interstitial');
+              if (showAd) {
+                triggerAd('post-board-interstitial');
               }
             },
           });
@@ -318,46 +320,61 @@ export function App() {
     }
   };
 
+  const grantAdReward = useCallback(
+    (placement: AdPlacement) => {
+      if (placement === 'zen-pass-credential') {
+        setProgress((prev) => recordZenPassAdWatch(prev));
+        asmrEngine.playLevelUp();
+      } else if (placement === 'double-dewdrops') {
+        if (!doubledThisBoard && lastAwarded > 0) {
+          const bonus = Math.max(1, Math.round(lastAwarded * 0.5));
+          setProgress((prev) => ({ ...prev, dewdrops: prev.dewdrops + bonus }));
+          setLastAwarded((v) => v + bonus);
+          setDoubledThisBoard(true);
+          asmrEngine.playLevelUp();
+        }
+      } else if (placement === 'magnet-boost' && gameRef.current) {
+        activateMagnet(gameRef.current, 15000);
+        syncHudFromState(gameRef.current);
+        asmrEngine.playLevelUp();
+      } else if (placement === 'size-boost' && gameRef.current) {
+        boostRippleSize(gameRef.current, () => asmrEngine.playLevelUp());
+        syncHudFromState(gameRef.current);
+      } else if (placement === 'double-rate-boost' && gameRef.current) {
+        activateDoubleRate(gameRef.current, 15000);
+        syncHudFromState(gameRef.current);
+        asmrEngine.playLevelUp();
+      } else if (placement === 'extra-time-arcade' && gameRef.current) {
+        addExtraTime(gameRef.current, 15);
+        syncHudFromState(gameRef.current);
+        asmrEngine.playLevelUp();
+      } else if (placement === 'skip-level-arcade' && gameRef.current) {
+        const nextLv = gameRef.current.level + 1;
+        const carry = gameRef.current.score;
+        startBoard('arcade', false, undefined, { level: nextLv, carryScore: carry });
+        asmrEngine.playLevelUp();
+      }
+    },
+    [doubledThisBoard, lastAwarded, startBoard, syncHudFromState]
+  );
+
+  const triggerAd = useCallback(
+    (placement: AdPlacement) => {
+      const handledBySdk = tryPlatformAd(placement, () => grantAdReward(placement));
+      if (!handledBySdk) {
+        setActiveAd(placement);
+      }
+    },
+    [grantAdReward]
+  );
+
   const handleAdFinished = useCallback(() => {
     const placement = activeAd;
     setActiveAd(null);
-    if (!placement) return;
-
-    if (placement === 'zen-pass-credential') {
-      setProgress((prev) => recordZenPassAdWatch(prev));
-      asmrEngine.playLevelUp();
-    } else if (placement === 'double-dewdrops') {
-      if (!doubledThisBoard && lastAwarded > 0) {
-        const bonus = Math.max(1, Math.round(lastAwarded * 0.5));
-        setProgress((prev) => ({ ...prev, dewdrops: prev.dewdrops + bonus }));
-        setLastAwarded((v) => v + bonus);
-        setDoubledThisBoard(true);
-        asmrEngine.playLevelUp();
-      }
-    } else if (placement === 'magnet-boost' && gameRef.current) {
-      activateMagnet(gameRef.current, 15000);
-      syncHudFromState(gameRef.current);
-      asmrEngine.playLevelUp();
-    } else if (placement === 'size-boost' && gameRef.current) {
-      boostRippleSize(gameRef.current, () => asmrEngine.playLevelUp());
-      syncHudFromState(gameRef.current);
-    } else if (placement === 'double-rate-boost' && gameRef.current) {
-      activateDoubleRate(gameRef.current, 15000);
-      syncHudFromState(gameRef.current);
-      asmrEngine.playLevelUp();
-    } else if (placement === 'extra-time-arcade' && gameRef.current) {
-      addExtraTime(gameRef.current, 15);
-      syncHudFromState(gameRef.current);
-      asmrEngine.playLevelUp();
-    } else if (placement === 'skip-level-arcade' && gameRef.current) {
-      const nextLv = gameRef.current.level + 1;
-      const carry = gameRef.current.score;
-      startBoard('arcade', false, undefined, { level: nextLv, carryScore: carry });
-      asmrEngine.playLevelUp();
-    } else if (placement === 'post-board-interstitial') {
-      // Interstitial closes right onto the Time's Up or Level Clear modal
+    if (placement) {
+      grantAdReward(placement);
     }
-  }, [activeAd, doubledThisBoard, lastAwarded, mode, startBoard, syncHudFromState]);
+  }, [activeAd, grantAdReward]);
 
   const handleNextBoard = () => {
     if (mode === 'arcade' && gameRef.current) {
@@ -562,9 +579,25 @@ export function App() {
               >
                 <span className="inline-flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
-                  Dr. Hathi Theme BGM
+                  Playful Theme BGM
                 </span>
                 <span>{progress.bgmEnabled ? 'ON' : 'OFF'}</span>
+              </button>
+              <button
+                onClick={() =>
+                  setProgress((p) => ({ ...p, failSoundEnabled: !p.failSoundEnabled }))
+                }
+                className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  progress.failSoundEnabled
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5" />
+                  Playful Fail Sound
+                </span>
+                <span>{progress.failSoundEnabled ? 'ON' : 'OFF'}</span>
               </button>
               <button
                 onClick={() =>
@@ -592,7 +625,7 @@ export function App() {
         <div className="fixed bottom-4 right-4 z-20 flex flex-wrap items-center gap-2">
           {mode === 'arcade' && (
             <button
-              onClick={() => setActiveAd('double-rate-boost')}
+              onClick={() => triggerAd('double-rate-boost')}
               className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-semibold shadow-lg border transition ${
                 hud.doubleRateRemainingSec > 0
                   ? 'bg-amber-500 text-white border-amber-400'
@@ -606,7 +639,7 @@ export function App() {
             </button>
           )}
           <button
-            onClick={() => setActiveAd('magnet-boost')}
+            onClick={() => triggerAd('magnet-boost')}
             className="inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-md px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-lg border border-white hover:bg-white transition"
           >
             <Magnet className="w-4 h-4 text-teal-600" />
@@ -616,7 +649,7 @@ export function App() {
           </button>
           {mode === 'orders' && hud.tier < 3 && (
             <button
-              onClick={() => setActiveAd('size-boost')}
+              onClick={() => triggerAd('size-boost')}
               className="inline-flex items-center gap-1.5 rounded-full bg-white/85 backdrop-blur-md px-4 py-2.5 text-xs font-semibold text-slate-800 shadow-lg border border-white hover:bg-white transition"
             >
               <Expand className="w-4 h-4 text-amber-600" />
@@ -653,24 +686,24 @@ export function App() {
 
             <div className="mt-5 space-y-2.5">
               <button
-                onClick={() => setActiveAd('extra-time-arcade')}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-600 transition shadow-sm"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                Watch Ad for +15s Extra Time
-              </button>
-              <button
-                onClick={() => setActiveAd('skip-level-arcade')}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-teal-600 px-4 py-3 text-sm font-semibold text-white hover:bg-teal-700 transition shadow-sm"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                Watch Ad to Skip to Level {hud.level + 1}
-              </button>
-              <button
                 onClick={() => startBoard('arcade', false)}
-                className="w-full rounded-2xl bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-200 transition"
+                className="w-full rounded-2xl bg-teal-600 px-4 py-3.5 text-base font-bold text-white hover:bg-teal-700 transition shadow-md"
               >
-                Restart Level 1
+                Try Again
+              </button>
+              <button
+                onClick={() => triggerAd('extra-time-arcade')}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 px-4 py-2.5 text-xs font-semibold hover:bg-amber-100 transition"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Revive with +15s (Watch Ad)
+              </button>
+              <button
+                onClick={() => triggerAd('skip-level-arcade')}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-100 text-slate-700 px-4 py-2.5 text-xs font-semibold hover:bg-slate-200 transition"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Skip to Level {hud.level + 1} (Watch Ad)
               </button>
             </div>
           </div>
@@ -700,7 +733,7 @@ export function App() {
             <div className="mt-5 space-y-2.5">
               {!zenPassActive && !doubledThisBoard && (
                 <button
-                  onClick={() => setActiveAd('double-dewdrops')}
+                  onClick={() => triggerAd('double-dewdrops')}
                   className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-600 transition shadow-sm"
                 >
                   <Play className="w-4 h-4 fill-current" />
@@ -754,7 +787,7 @@ export function App() {
               };
             });
           }}
-          onWatchZenPassAd={() => setActiveAd('zen-pass-credential')}
+          onWatchZenPassAd={() => triggerAd('zen-pass-credential')}
           onInstantBuyZenPass={() => {
             setProgress((p) => ({ ...p, zenPassPermanent: true }));
             asmrEngine.playBoardClear();

@@ -267,7 +267,7 @@ export function SanctuaryModal({
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 transition"
                     >
                       <Sparkles className="w-4 h-4 text-amber-500" />
-                      Instant Pass ($3.99)
+                      Remove Ads (₹49 / $1.99)
                     </button>
                   </div>
                 )}

@@ -6,12 +6,6 @@ import {
   mulberry32,
 } from './themes';
 
-let hathiImage: HTMLImageElement | null = null;
-if (typeof window !== 'undefined' && typeof Image !== 'undefined') {
-  hathiImage = new Image();
-  hathiImage.src = '/dr-hathi.jpg';
-}
-
 export type GameMode = 'arcade' | 'zen' | 'orders';
 
 export const AVOID_HAZARD_TEMPLATE: ItemTemplate = {
@@ -786,11 +780,11 @@ function drawHathiCursor(
 
   const r = radius * 0.94;
 
-  // Render Gian (Giyan) or Motu character cursors on their levels
-  if (skin.characterKind === 'gian' || skin.characterKind === 'motu') {
-    const isGian = skin.characterKind === 'gian';
+  // Render original Mochi Spirit or Chai Uncle characters
+  if (skin.characterKind === 'spirit' || skin.characterKind === 'uncle') {
+    const isSpirit = skin.characterKind === 'spirit';
     const faceGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r);
-    faceGrad.addColorStop(0, '#fde0c6');
+    faceGrad.addColorStop(0, isSpirit ? '#fff1f2' : '#fde0c6');
     faceGrad.addColorStop(0.75, skin.coreColor);
     faceGrad.addColorStop(1, skin.midColor);
     ctx.fillStyle = faceGrad;
@@ -800,71 +794,58 @@ function drawHathiCursor(
 
     // Hair / ears
     ctx.fillStyle = '#1c1917';
-    if (isGian) {
-      // Gian's spiky crew-cut + orange-striped shirt collar
+    if (isSpirit) {
+      // Cute mochi leaf sprout on top
+      ctx.fillStyle = '#4ade80';
       ctx.beginPath();
-      ctx.arc(0, -r * 0.15, r * 0.96, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.ellipse(-r * 0.14, -r * 1.02, r * 0.2, r * 0.1, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.14, -r * 1.02, r * 0.2, r * 0.1, 0.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0.25 * Math.PI, 0.75 * Math.PI);
-      ctx.lineWidth = Math.max(6, r * 0.18);
-      ctx.strokeStyle = '#ea580c';
-      ctx.stroke();
     } else {
-      // Motu's side hair + red vest collar
+      // Chai Uncle's cozy side hair + warm tea-apron collar
       ctx.beginPath();
-      ctx.arc(-r * 0.72, -r * 0.18, r * 0.22, 0, Math.PI * 2);
-      ctx.arc(r * 0.72, -r * 0.18, r * 0.22, 0, Math.PI * 2);
+      ctx.arc(-r * 0.72, -r * 0.18, r * 0.2, 0, Math.PI * 2);
+      ctx.arc(r * 0.72, -r * 0.18, r * 0.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
       ctx.arc(0, 0, r, 0.25 * Math.PI, 0.75 * Math.PI);
       ctx.lineWidth = Math.max(6, r * 0.18);
-      ctx.strokeStyle = '#dc2626';
+      ctx.strokeStyle = '#b45309';
       ctx.stroke();
     }
 
-    // Thick expressive brows & eyes
-    const eyeY = -r * 0.14;
+    // Expressive eyes
+    const eyeY = -r * 0.12;
     const eyeX = r * 0.3;
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.ellipse(-eyeX, eyeY, r * 0.18, r * 0.2, 0, 0, Math.PI * 2);
-    ctx.ellipse(eyeX, eyeY, r * 0.18, r * 0.2, 0, 0, Math.PI * 2);
-    ctx.fill();
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.arc(-eyeX, eyeY, r * 0.08, 0, Math.PI * 2);
-    ctx.arc(eyeX, eyeY, r * 0.08, 0, Math.PI * 2);
+    ctx.arc(-eyeX, eyeY, r * 0.11, 0, Math.PI * 2);
+    ctx.arc(eyeX, eyeY, r * 0.11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(-eyeX - 2, eyeY - 2, r * 0.04, 0, Math.PI * 2);
+    ctx.arc(eyeX - 2, eyeY - 2, r * 0.04, 0, Math.PI * 2);
     ctx.fill();
 
-    // Thick brows (Gian's signature slanted brows)
-    ctx.strokeStyle = '#1c1917';
-    ctx.lineWidth = Math.max(2.5, r * 0.09);
-    ctx.lineCap = 'round';
+    // Rosy cheeks
+    ctx.fillStyle = 'rgba(244, 114, 182, 0.35)';
     ctx.beginPath();
-    ctx.moveTo(-eyeX - r * 0.16, eyeY - r * 0.24);
-    ctx.lineTo(-eyeX + r * 0.14, eyeY - (isGian ? r * 0.16 : r * 0.24));
-    ctx.moveTo(eyeX - r * 0.14, eyeY - (isGian ? r * 0.16 : r * 0.24));
-    ctx.lineTo(eyeX + r * 0.16, eyeY - r * 0.24);
-    ctx.stroke();
-
-    // Nose
-    ctx.fillStyle = '#d97757';
-    ctx.beginPath();
-    ctx.arc(0, r * 0.05, r * (isGian ? 0.15 : 0.13), 0, Math.PI * 2);
+    ctx.ellipse(-r * 0.48, r * 0.12, r * 0.16, r * 0.1, 0, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.48, r * 0.12, r * 0.16, r * 0.1, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Motu's handlebar mustache
-    if (!isGian) {
-      ctx.fillStyle = '#1c1917';
+    // Chai Uncle's friendly mustache
+    if (!isSpirit) {
+      ctx.fillStyle = '#292524';
       ctx.beginPath();
-      ctx.ellipse(-r * 0.2, r * 0.22, r * 0.24, r * 0.09, -0.25, 0, Math.PI * 2);
-      ctx.ellipse(r * 0.2, r * 0.22, r * 0.24, r * 0.09, 0.25, 0, Math.PI * 2);
+      ctx.ellipse(-r * 0.18, r * 0.2, r * 0.22, r * 0.08, -0.2, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.18, r * 0.2, r * 0.22, r * 0.08, 0.2, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Dynamic mouth
-    const mouthY = r * 0.42;
+    const mouthY = r * 0.4;
     if (mouthOpen > 0.15) {
       const openR = r * (0.16 + mouthOpen * 0.2);
       ctx.fillStyle = '#7f1d1d';
@@ -875,7 +856,7 @@ function drawHathiCursor(
       ctx.strokeStyle = '#7c2d12';
       ctx.lineWidth = Math.max(2.2, r * 0.07);
       ctx.beginPath();
-      ctx.arc(0, mouthY - r * 0.06, r * 0.24, 0.2, Math.PI - 0.2);
+      ctx.arc(0, mouthY - r * 0.06, r * 0.22, 0.2, Math.PI - 0.2);
       ctx.stroke();
     }
 
@@ -886,114 +867,30 @@ function drawHathiCursor(
     ctx.arc(0, 0, r, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.restore();
-    return;
-  }
-
-  if (hathiImage && hathiImage.complete && hathiImage.naturalWidth > 0) {
-    // Draw tightly cropped Dr. Hathi face with soft feathered edge for a clean merge
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.clip();
-
-    const iw = hathiImage.naturalWidth;
-    const ih = hathiImage.naturalHeight;
-    // Keep ONLY Dr. Hathi's face portrait at all sizes while enlarging & revealing full face/smile
-    const growthT = Math.max(0, Math.min(1, (radius - TIER_RADII[1]) / (84 - TIER_RADII[1])));
-    const cropFraction = 0.22 + growthT * 0.10; // 0.22 (tight smile/eyes) -> 0.32 (full face portrait only)
-    const cropSize = iw * cropFraction;
-    const sx = iw * (0.31 - growthT * 0.05);
-    const sy = ih * (0.08 - growthT * 0.035);
-    ctx.drawImage(hathiImage, sx, sy, cropSize, cropSize, -r, -r, r * 2, r * 2);
-
-    // Feathered warm vignette so studio background blends cleanly into the rim
-    const feather = ctx.createRadialGradient(0, 0, r * 0.62, 0, 0, r);
-    feather.addColorStop(0, 'rgba(253, 224, 198, 0)');
-    feather.addColorStop(0.75, 'rgba(244, 199, 161, 0.28)');
-    feather.addColorStop(1, skin.glowColor);
-    ctx.fillStyle = feather;
-    ctx.fillRect(-r, -r, r * 2, r * 2);
-    ctx.restore();
-
-    // Iconic Dr. Hathi character outfit collar + suspenders + stethoscope framing the bottom rim
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0.25 * Math.PI, 0.75 * Math.PI);
-    ctx.lineWidth = Math.max(5, r * 0.16);
-    ctx.strokeStyle = '#0e7490'; // Iconic teal shirt collar
-    ctx.stroke();
-
-    // Brown suspenders straps
-    ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = Math.max(3, r * 0.08);
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.42, r * 0.72);
-    ctx.lineTo(-r * 0.34, r * 0.94);
-    ctx.moveTo(r * 0.42, r * 0.72);
-    ctx.lineTo(r * 0.34, r * 0.94);
-    ctx.stroke();
-
-    // Stethoscope tube & chest piece
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = Math.max(2, r * 0.06);
-    ctx.beginPath();
-    ctx.arc(0, r * 0.15, r * 0.78, 0.33 * Math.PI, 0.67 * Math.PI);
-    ctx.stroke();
-    ctx.fillStyle = '#e2e8f0';
-    ctx.beginPath();
-    ctx.arc(0, r * 0.94, Math.max(3.5, r * 0.1), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    // Outer glowing rim (flashes red on hazard hit)
-    ctx.strokeStyle = hurtTimer > 0 ? '#ef4444' : skin.glowColor;
-    ctx.lineWidth = 3.5 + levelPulse * 3 + (hurtTimer > 0 ? 3 : 0);
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // "Sahi Baat Hai!" meme speech bubble on score milestones
     if (memeBubbleTimer > 0) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, memeBubbleTimer * 1.5);
-      const bx = 0;
       const by = -r - 22;
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#f59e0b';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(bx - 52, by - 14, 104, 24, 12);
+      ctx.roundRect(-42, by - 14, 84, 24, 12);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#92400e';
       ctx.font = 'bold 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('Sahi Baat Hai!', bx, by - 2);
+      ctx.fillText('Yum! +100', 0, by - 2);
       ctx.restore();
-    }
-
-    // Optional Chef or Royal Hat
-    if (skin.hatColor) {
-      ctx.fillStyle = skin.hatColor;
-      ctx.beginPath();
-      ctx.roundRect(-r * 0.55, -r * 1.12, r * 1.1, r * 0.36, 6);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(-r * 0.25, -r * 1.15, r * 0.26, 0, Math.PI * 2);
-      ctx.arc(0, -r * 1.24, r * 0.3, 0, Math.PI * 2);
-      ctx.arc(r * 0.25, -r * 1.15, r * 0.26, 0, Math.PI * 2);
-      ctx.fill();
     }
 
     ctx.restore();
     return;
   }
 
-  // Warm face gradient
+  // Warm face gradient (Chef Golgappa)
   const faceGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.1, 0, 0, r);
   faceGrad.addColorStop(0, '#fde0c6');
   faceGrad.addColorStop(0.7, skin.coreColor);
