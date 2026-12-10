@@ -17,6 +17,7 @@ import {
   ZEN_PASS_24H_ADS,
   ZEN_PASS_PERM_ADS,
   applyBoardCompletion,
+  claimDailyLogin,
   getDefaultProgress,
   hasActiveZenPass,
   recordZenPassAdWatch,

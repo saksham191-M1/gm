@@ -86,6 +86,14 @@ export interface RippleState {
   chewTimer: number;
 }
 
+export interface ArcadeGoal {
+  kind: 'score' | 'collect_item' | 'reach_tier';
+  targetItemId?: string;
+  targetItemLabel?: string;
+  targetCount?: number;
+  collectedCount?: number;
+}
+
 export interface GameState {
   width: number;
   height: number;
@@ -103,6 +111,7 @@ export interface GameState {
   score: number;
   level: number;
   levelTargetScore: number;
+  levelGoal: ArcadeGoal;
   timeLeft: number;
   timeUp: boolean;
   doubleRateUntil: number;
@@ -234,6 +243,21 @@ export function createBoard(
   const level = options?.level ?? 1;
   const carryScore = options?.carryScore ?? 0;
 
+  let levelGoal: ArcadeGoal = { kind: 'score' };
+  const cycle = (level - 1) % 3;
+  if (cycle === 1 && theme.items.length > 0) {
+    const target = theme.items[level % theme.items.length];
+    levelGoal = {
+      kind: 'collect_item',
+      targetItemId: target.id,
+      targetItemLabel: target.label,
+      targetCount: 5 + Math.min(5, Math.floor(level / 2)),
+      collectedCount: 0,
+    };
+  } else if (cycle === 2) {
+    levelGoal = { kind: 'reach_tier' };
+  }
+
   return {
     width,
     height,
@@ -265,6 +289,7 @@ export function createBoard(
     score: carryScore,
     level,
     levelTargetScore: carryScore + getLevelGoal(level),
+    levelGoal,
     timeLeft: 25 + Math.min(15, (level - 1) * 2),
     timeUp: false,
     doubleRateUntil: 0,
@@ -280,6 +305,15 @@ export function createBoard(
   };
 }
 
+export function isArcadeGoalComplete(state: GameState): boolean {
+  if (state.levelGoal.kind === 'collect_item') {
+    return (state.levelGoal.collectedCount ?? 0) >= (state.levelGoal.targetCount ?? 1);
+  }
+  if (state.levelGoal.kind === 'reach_tier') {
+    return state.ripple.tier >= 3;
+  }
+  return state.score >= state.levelTargetScore;
+}
 export function activateDoubleRate(state: GameState, durationMs = 15000): void {
   state.doubleRateUntil = performance.now() + durationMs;
 }
@@ -345,7 +379,7 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
   // Arcade mode: countdown pressure + fast falling food (no prohibited hazards)
   if (state.mode === 'arcade') {
     state.timeLeft = Math.max(0, state.timeLeft - clampedDt);
-    if (state.timeLeft <= 0 && state.score < state.levelTargetScore) {
+    if (state.timeLeft <= 0 && !isArcadeGoalComplete(state)) {
       state.timeUp = true;
       state.outOfChances = true;
       cb.onOutOfChances?.();
@@ -373,7 +407,13 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
       for (let c = 0; c < count; c++) {
         const isNegative = !isCluster && Math.random() < 0.2;
         const negPick = NEGATIVE_DROP_ITEMS[Math.floor(Math.random() * NEGATIVE_DROP_ITEMS.length)];
-        const tpl = isNegative ? negPick.template : pool[Math.floor(Math.random() * pool.length)];
+        const targetMatch =
+          state.levelGoal.kind === 'collect_item' && Math.random() < 0.45
+            ? state.themeItems.find((t) => t.id === state.levelGoal.targetItemId)
+            : undefined;
+        const tpl = isNegative
+          ? negPick.template
+          : targetMatch ?? pool[Math.floor(Math.random() * pool.length)];
 
         state.items.push({
           uid: state.nextUid++,
@@ -585,6 +625,9 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
       color: mult > 1 ? '#d97706' : '#0f766e',
       alpha: 1,
     });
+    if (state.levelGoal.kind === 'collect_item' && item.template.id === state.levelGoal.targetItemId) {
+      state.levelGoal.collectedCount = (state.levelGoal.collectedCount ?? 0) + 1;
+    }
     if (Math.floor(state.score / 100) > prevBucket) {
       state.memeBubbleTimer = 1.6;
     }
@@ -597,7 +640,7 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
   }
 
   ripple.xp += 1;
-  // Grow smoothly on every single bite so the cursor visibly enlarges & reveals more of Dr. Hathi
+  // Grow smoothly on every single bite so the cursor visibly enlarges
   ripple.targetRadius = Math.min(86, ripple.targetRadius + 1.8);
   if (ripple.tier < 3 && ripple.xp >= ripple.xpToNext) {
     boostRippleSize(state, cb.onLevelUp);
@@ -605,7 +648,7 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
 
   const isDone =
     state.mode === 'arcade'
-      ? state.score >= state.levelTargetScore
+      ? isArcadeGoalComplete(state)
       : state.mode === 'zen'
       ? state.items.length === 0
       : state.orders.every((o) => o.collected >= o.needed);
@@ -653,7 +696,7 @@ export function renderGameScene(
   }
 
   // Draw 3D Feast Hole underneath items so falling food drops INTO the hole
-  if (!skin.isHathi) {
+  if (!skin.isCharacter) {
     drawClassicRipple(ctx, state.ripple, skin, time, state.hurtTimer);
   }
 
@@ -664,9 +707,9 @@ export function renderGameScene(
     drawFoodItem(ctx, item, isLockedBySize, time);
   }
 
-  // Draw Dr. Hathi cursor on top if selected
-  if (skin.isHathi) {
-    drawHathiCursor(ctx, state.ripple, skin, time, state.hurtTimer, state.memeBubbleTimer);
+  // Draw character cursor on top if selected
+  if (skin.isCharacter) {
+    drawCharacterCursor(ctx, state.ripple, skin, time, state.hurtTimer, state.memeBubbleTimer);
   }
 
   // Draw particles
@@ -738,7 +781,7 @@ function drawSurfacePattern(
   ctx.restore();
 }
 
-function drawHathiCursor(
+function drawCharacterCursor(
   ctx: CanvasRenderingContext2D,
   ripple: RippleState,
   skin: RippleSkin,

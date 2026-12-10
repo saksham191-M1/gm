@@ -7,6 +7,7 @@ import {
   Droplets,
   Expand,
   Flame,
+  Gift,
   Magnet,
   Play,
   RotateCcw,
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react';
 import { asmrEngine } from './audio/asmrEngine';
 import { AdOverlay } from './components/AdOverlay';
-import { SanctuaryModal } from './components/SanctuaryModal';
+import { SanctuaryModal, type SanctuaryTab } from './components/SanctuaryModal';
 import {
   activateDoubleRate,
   activateMagnet,
@@ -26,15 +27,19 @@ import {
   createBoard,
   renderGameScene,
   stepGame,
+  type ArcadeGoal,
   type GameMode,
   type GameState,
   type OrderTarget,
 } from './game/engine';
 import { DIORAMA_THEMES, RIPPLE_SKINS, getLevelCursorSkin, hashDateSeed } from './game/themes';
-import type { AdPlacement } from './services/adService';
-import { tryPlatformAd } from './services/adService';
+import { isAdProviderAvailable, showAd, type AdPlacement } from './services/adService';
+import { trackEvent } from './services/analytics';
 import {
   applyBoardCompletion,
+  canClaimDailyLogin,
+  claimDailyLogin,
+  ensureDailyMissions,
   getTodayDateKey,
   hasActiveZenPass,
   loadProgress,
@@ -55,6 +60,7 @@ interface HudSnapshot {
   score: number;
   level: number;
   levelTargetScore: number;
+  levelGoal: ArcadeGoal;
   timeLeft: number;
   timeUp: boolean;
 }
@@ -88,15 +94,18 @@ export function App() {
     score: 0,
     level: 1,
     levelTargetScore: 140,
+    levelGoal: { kind: 'score' },
     timeLeft: 25,
     timeUp: false,
   });
 
   const [showSoundMenu, setShowSoundMenu] = useState(false);
-  const [sanctuaryTab, setSanctuaryTab] = useState<'themes' | 'skins' | 'zenpass' | 'journal' | null>(null);
+  const [sanctuaryTab, setSanctuaryTab] = useState<SanctuaryTab | null>(null);
   const [activeAd, setActiveAd] = useState<AdPlacement | null>(null);
   const [lastAwarded, setLastAwarded] = useState(0);
+  const [lastLoginAwarded, setLastLoginAwarded] = useState(0);
   const [doubledThisBoard, setDoubledThisBoard] = useState(false);
+  const adAvailable = isAdProviderAvailable();
 
   const activeTheme =
     DIORAMA_THEMES.find((t) => t.id === progress.activeThemeId) ?? DIORAMA_THEMES[0];
@@ -135,6 +144,7 @@ export function App() {
       score: state.score,
       level: state.level,
       levelTargetScore: state.levelTargetScore,
+      levelGoal: { ...state.levelGoal },
       timeLeft: Math.ceil(state.timeLeft),
       timeUp: state.timeUp,
     });
@@ -167,6 +177,7 @@ export function App() {
       setDoubledThisBoard(false);
       setLastAwarded(0);
       syncHudFromState(board);
+      trackEvent('level_start', { mode: nextMode, level: board.level, daily });
     },
     [progress.activeThemeId, syncHudFromState]
   );
@@ -208,6 +219,20 @@ export function App() {
     };
   }, []);
 
+  // Session quit analytics
+  useEffect(() => {
+    const onQuit = () => {
+      const st = gameRef.current;
+      trackEvent('session_quit', {
+        mode: st?.mode ?? 'arcade',
+        level: st?.level ?? 1,
+        score: st?.score ?? 0,
+      });
+    };
+    window.addEventListener('beforeunload', onQuit);
+    return () => window.removeEventListener('beforeunload', onQuit);
+  }, []);
+
   // Main 60fps loop
   useEffect(() => {
     let rafId = 0;
@@ -233,11 +258,20 @@ export function App() {
           stepGame(state, dt, now, {
             onCollect: (tpl) => {
               asmrEngine.playCollect(tpl.material);
-              setProgress((prev) =>
-                prev.discoveredItems.includes(tpl.id)
-                  ? prev
-                  : { ...prev, discoveredItems: [...prev.discoveredItems, tpl.id] }
-              );
+              setProgress((prev) => {
+                const synced = ensureDailyMissions(prev);
+                const discoveredItems = synced.discoveredItems.includes(tpl.id)
+                  ? synced.discoveredItems
+                  : [...synced.discoveredItems, tpl.id];
+                return {
+                  ...synced,
+                  discoveredItems,
+                  dailyMissions: {
+                    ...synced.dailyMissions,
+                    swallowedToday: synced.dailyMissions.swallowedToday + 1,
+                  },
+                };
+              });
               syncHudFromState(state);
             },
             onBounce: () => asmrEngine.playBounce(),
@@ -247,6 +281,7 @@ export function App() {
             },
             onOutOfChances: () => {
               asmrEngine.playGameOverMeme();
+              trackEvent('level_fail', { mode: state.mode, level: state.level, score: state.score });
               if (state.score > bestScore) {
                 setBestScore(state.score);
                 try {
@@ -260,12 +295,22 @@ export function App() {
               setLastAwarded(treatsEarned);
               syncHudFromState(state);
             },
-            onLevelUp: () => {
+            onLevelUp: (newTier) => {
               asmrEngine.playLevelUp();
+              if (newTier >= 3) {
+                setProgress((prev) => {
+                  const synced = ensureDailyMissions(prev);
+                  return {
+                    ...synced,
+                    dailyMissions: { ...synced.dailyMissions, reachedTier3Today: true },
+                  };
+                });
+              }
               syncHudFromState(state);
             },
             onComplete: () => {
               asmrEngine.playBoardClear();
+              trackEvent('level_clear', { mode: state.mode, level: state.level, score: state.score });
               const base = state.isDaily ? 45 : state.mode === 'orders' ? 35 : 25;
               const { next, awarded } = applyBoardCompletion(progressRef.current, {
                 baseDewdrops: base,
@@ -273,12 +318,12 @@ export function App() {
                 todayKey: getTodayDateKey(),
               });
               const nowMs = Date.now();
-              const showAd = state.mode !== 'zen' && shouldShowInterstitial(next, nowMs);
-              const finalNext = showAd ? { ...next, lastInterstitialAt: nowMs } : next;
+              const showInterstitial = state.mode !== 'zen' && shouldShowInterstitial(next, nowMs);
+              const finalNext = showInterstitial ? { ...next, lastInterstitialAt: nowMs } : next;
               setProgress(finalNext);
               setLastAwarded(awarded);
               syncHudFromState(state);
-              if (showAd) {
+              if (showInterstitial && adAvailable) {
                 triggerAd('post-board-interstitial');
               }
             },
@@ -322,6 +367,7 @@ export function App() {
 
   const grantAdReward = useCallback(
     (placement: AdPlacement) => {
+      trackEvent('ad_watched', { placement });
       if (placement === 'zen-pass-credential') {
         setProgress((prev) => recordZenPassAdWatch(prev));
         asmrEngine.playLevelUp();
@@ -331,6 +377,12 @@ export function App() {
           setProgress((prev) => ({ ...prev, dewdrops: prev.dewdrops + bonus }));
           setLastAwarded((v) => v + bonus);
           setDoubledThisBoard(true);
+          asmrEngine.playLevelUp();
+        }
+      } else if (placement === 'daily-double') {
+        if (lastLoginAwarded > 0) {
+          setProgress((prev) => ({ ...prev, dewdrops: prev.dewdrops + lastLoginAwarded }));
+          setLastLoginAwarded(0);
           asmrEngine.playLevelUp();
         }
       } else if (placement === 'magnet-boost' && gameRef.current) {
@@ -355,17 +407,19 @@ export function App() {
         asmrEngine.playLevelUp();
       }
     },
-    [doubledThisBoard, lastAwarded, startBoard, syncHudFromState]
+    [doubledThisBoard, lastAwarded, lastLoginAwarded, startBoard, syncHudFromState]
   );
 
   const triggerAd = useCallback(
     (placement: AdPlacement) => {
-      const handledBySdk = tryPlatformAd(placement, () => grantAdReward(placement));
-      if (!handledBySdk) {
-        setActiveAd(placement);
-      }
+      if (!adAvailable) return;
+      trackEvent('ad_offered', { placement });
+      showAd(placement, {
+        onRewarded: () => grantAdReward(placement),
+        onDevOverlay: (p) => setActiveAd(p),
+      });
     },
-    [grantAdReward]
+    [adAvailable, grantAdReward]
   );
 
   const handleAdFinished = useCallback(() => {
@@ -454,10 +508,22 @@ export function App() {
               <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">
                 Level {hud.level}
               </span>
-              <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900">
-                <Trophy className="w-3.5 h-3.5 text-amber-500" />
-                {hud.score} / {hud.levelTargetScore}
-              </span>
+              {hud.levelGoal.kind === 'collect_item' ? (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900">
+                  <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                  {hud.levelGoal.targetItemLabel}: {hud.levelGoal.collectedCount ?? 0}/{hud.levelGoal.targetCount}
+                </span>
+              ) : hud.levelGoal.kind === 'reach_tier' ? (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900">
+                  <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                  Reach Tier 3 (Now {hud.tier}/3)
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-slate-900">
+                  <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                  {hud.score} / {hud.levelTargetScore}
+                </span>
+              )}
               <span className="text-[11px] text-slate-500">Best {Math.max(bestScore, hud.score)}</span>
               <span className="text-slate-300">|</span>
               <span
@@ -508,6 +574,17 @@ export function App() {
 
         {/* Right Controls */}
         <div className="pointer-events-auto relative flex items-center gap-1.5">
+          <button
+            onClick={() => setSanctuaryTab('daily')}
+            className="relative inline-flex items-center gap-1.5 rounded-full bg-white/75 backdrop-blur-md px-3 py-2 text-xs font-semibold text-amber-800 shadow-md border border-white/80 hover:bg-white transition"
+          >
+            <Gift className="w-3.5 h-3.5 text-amber-600" />
+            Daily
+            {canClaimDailyLogin(progress) && (
+              <span className="h-2 w-2 rounded-full bg-rose-500" />
+            )}
+          </button>
+
           <button
             onClick={() => setSanctuaryTab('themes')}
             className="inline-flex items-center gap-1.5 rounded-full bg-white/75 backdrop-blur-md px-3.5 py-2 text-xs font-semibold text-slate-800 shadow-md border border-white/80 hover:bg-white transition"
@@ -620,8 +697,8 @@ export function App() {
         </div>
       </div>
 
-      {/* Bottom Boosts (Falling Feast & Mindful Orders) */}
-      {(mode === 'arcade' || mode === 'orders') && !hud.completed && !hud.timeUp && (
+      {/* Bottom Boosts (Falling Feast & Mindful Orders) — shown only when an ad SDK is available */}
+      {adAvailable && (mode === 'arcade' || mode === 'orders') && !hud.completed && !hud.timeUp && (
         <div className="fixed bottom-4 right-4 z-20 flex flex-wrap items-center gap-2">
           {mode === 'arcade' && (
             <button
@@ -691,20 +768,24 @@ export function App() {
               >
                 Try Again
               </button>
-              <button
-                onClick={() => triggerAd('extra-time-arcade')}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 px-4 py-2.5 text-xs font-semibold hover:bg-amber-100 transition"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                Revive with +15s (Watch Ad)
-              </button>
-              <button
-                onClick={() => triggerAd('skip-level-arcade')}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-100 text-slate-700 px-4 py-2.5 text-xs font-semibold hover:bg-slate-200 transition"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                Skip to Level {hud.level + 1} (Watch Ad)
-              </button>
+              {adAvailable && (
+                <>
+                  <button
+                    onClick={() => triggerAd('extra-time-arcade')}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-50 text-amber-800 border border-amber-200 px-4 py-2.5 text-xs font-semibold hover:bg-amber-100 transition"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    Revive with +15s (Watch Ad)
+                  </button>
+                  <button
+                    onClick={() => triggerAd('skip-level-arcade')}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-100 text-slate-700 px-4 py-2.5 text-xs font-semibold hover:bg-slate-200 transition"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    Skip to Level {hud.level + 1} (Watch Ad)
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -731,7 +812,7 @@ export function App() {
             </p>
 
             <div className="mt-5 space-y-2.5">
-              {!zenPassActive && !doubledThisBoard && (
+              {adAvailable && !zenPassActive && !doubledThisBoard && (
                 <button
                   onClick={() => triggerAd('double-dewdrops')}
                   className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-amber-500 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-600 transition shadow-sm"
@@ -756,6 +837,7 @@ export function App() {
       {sanctuaryTab && (
         <SanctuaryModal
           progress={progress}
+          adAvailable={adAvailable}
           initialTab={sanctuaryTab}
           onClose={() => setSanctuaryTab(null)}
           onSelectTheme={(id) => {
@@ -790,13 +872,95 @@ export function App() {
           onWatchZenPassAd={() => triggerAd('zen-pass-credential')}
           onInstantBuyZenPass={() => {
             setProgress((p) => ({ ...p, zenPassPermanent: true }));
+            trackEvent('purchase_complete', { item: 'remove_ads_pass' });
             asmrEngine.playBoardClear();
+          }}
+          onBuyStarterPack={() => {
+            setProgress((p) => ({
+              ...p,
+              starterPackOwned: true,
+              zenPassPermanent: true,
+              dewdrops: p.dewdrops + 150,
+              unlockedThemes: DIORAMA_THEMES.map((t) => t.id),
+            }));
+            trackEvent('purchase_complete', { item: 'starter_pack' });
+            asmrEngine.playBoardClear();
+          }}
+          onClaimDailyLogin={() => {
+            const lockedTheme = DIORAMA_THEMES.find((t) => !progress.unlockedThemes.includes(t.id));
+            const res = claimDailyLogin(progress, { bonusThemeId: lockedTheme?.id });
+            if (res.awarded > 0) {
+              setProgress(res.next);
+              setLastLoginAwarded(res.awarded);
+              trackEvent('daily_reward_claimed', { day: res.dayNumber, awarded: res.awarded });
+              asmrEngine.playBoardClear();
+            }
+          }}
+          onDoubleDailyLoginAd={() => triggerAd('daily-double')}
+          onClaimMission={(missionId) => {
+            setProgress((p) => {
+              const synced = ensureDailyMissions(p);
+              const m = synced.dailyMissions;
+              if (missionId === 'swallow' && m.swallowedToday >= 20 && !m.claimedSwallow) {
+                trackEvent('mission_claimed', { mission: 'swallow' });
+                asmrEngine.playLevelUp();
+                return {
+                  ...synced,
+                  dewdrops: synced.dewdrops + 35,
+                  dailyMissions: { ...m, claimedSwallow: true },
+                };
+              }
+              if (missionId === 'levels' && m.levelsClearedToday >= 2 && !m.claimedLevels) {
+                trackEvent('mission_claimed', { mission: 'levels' });
+                asmrEngine.playLevelUp();
+                return {
+                  ...synced,
+                  dewdrops: synced.dewdrops + 50,
+                  dailyMissions: { ...m, claimedLevels: true },
+                };
+              }
+              if (missionId === 'tier3' && m.reachedTier3Today && !m.claimedTier3) {
+                trackEvent('mission_claimed', { mission: 'tier3' });
+                asmrEngine.playLevelUp();
+                return {
+                  ...synced,
+                  dewdrops: synced.dewdrops + 40,
+                  dailyMissions: { ...m, claimedTier3: true },
+                };
+              }
+              return synced;
+            });
           }}
         />
       )}
 
-      {/* Rewarded / Interstitial Ad Simulation Overlay */}
-      {activeAd && <AdOverlay placement={activeAd} onFinish={handleAdFinished} />}
+      {/* Privacy & Ad Consent Banner (First Visit) */}
+      {progress.adConsentGiven === null && (
+        <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,440px)] rounded-2xl bg-white/95 backdrop-blur-xl p-4 shadow-xl border border-slate-200 text-xs text-slate-600">
+          <p className="font-semibold text-slate-900">Privacy &amp; Game Preferences</p>
+          <p className="mt-1">
+            We save your progress locally and use optional ads when enabled. Accept to continue with
+            standard ad preferences.
+          </p>
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              onClick={() => setProgress((p) => ({ ...p, adConsentGiven: false }))}
+              className="rounded-xl bg-slate-100 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-200"
+            >
+              Essential Only
+            </button>
+            <button
+              onClick={() => setProgress((p) => ({ ...p, adConsentGiven: true }))}
+              className="rounded-xl bg-teal-600 px-3.5 py-1.5 font-semibold text-white hover:bg-teal-700"
+            >
+              Accept
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Dev-Only Ad Simulation Overlay */}
+      {import.meta.env.DEV && activeAd && <AdOverlay placement={activeAd} onFinish={handleAdFinished} />}
     </div>
   );
 }

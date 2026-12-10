@@ -50,7 +50,7 @@ export interface RippleSkin {
   ringColor: string;
   hatColor?: string;
   glassesColor?: string;
-  isHathi?: boolean;
+  isCharacter?: boolean;
   characterKind?: 'hole' | 'chef' | 'uncle' | 'spirit';
 }
 
@@ -139,7 +139,7 @@ export const RIPPLE_SKINS: RippleSkin[] = [
     midColor: '#1e293b',
     glowColor: '#f59e0b',
     ringColor: 'rgba(245, 158, 11, 0.48)',
-    isHathi: false,
+    isCharacter: false,
   },
   {
     id: 'emerald-hole',
@@ -149,7 +149,7 @@ export const RIPPLE_SKINS: RippleSkin[] = [
     midColor: '#0f766e',
     glowColor: '#5eead4',
     ringColor: 'rgba(94, 234, 212, 0.5)',
-    isHathi: false,
+    isCharacter: false,
   },
   {
     id: 'chef-golgappa',
@@ -161,7 +161,7 @@ export const RIPPLE_SKINS: RippleSkin[] = [
     ringColor: 'rgba(245, 158, 11, 0.45)',
     hatColor: '#ffffff',
     glassesColor: '#1e293b',
-    isHathi: true,
+    isCharacter: true,
     characterKind: 'chef',
   },
   {
@@ -173,7 +173,7 @@ export const RIPPLE_SKINS: RippleSkin[] = [
     glowColor: '#fb923c',
     ringColor: 'rgba(249, 115, 22, 0.5)',
     glassesColor: '#78350f',
-    isHathi: true,
+    isCharacter: true,
     characterKind: 'uncle',
   },
   {
@@ -184,7 +184,7 @@ export const RIPPLE_SKINS: RippleSkin[] = [
     midColor: '#f472b6',
     glowColor: '#fdf2f8',
     ringColor: 'rgba(244, 114, 182, 0.45)',
-    isHathi: true,
+    isCharacter: true,
     characterKind: 'spirit',
   },
 ];

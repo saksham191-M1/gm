@@ -2,9 +2,9 @@ export type MaterialSound = 'soft' | 'wood' | 'ceramic' | 'crystal';
 
 const PENTATONIC_HZ = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
 
-// Playful comical tuba/brass oompah + bouncy melody inspired by Dr. Hathi's lighthearted theme
-const BGM_BASS_HZ = [116.54, 174.61, 116.54, 174.61, 130.81, 174.61, 130.81, 174.61];
-const BGM_LEAD_HZ = [349.23, 0, 392.0, 440.0, 466.16, 440.0, 392.0, 349.23];
+// 100% original cozy pentatonic kalimba-and-bass loop
+const BGM_BASS_HZ = [130.81, 196.0, 146.83, 196.0, 164.81, 196.0, 146.83, 196.0];
+const BGM_LEAD_HZ = [523.25, 0, 587.33, 659.25, 783.99, 659.25, 587.33, 523.25];
 
 class AsmrAudioEngine {
   private ctx: AudioContext | null = null;
