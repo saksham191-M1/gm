@@ -86,7 +86,7 @@ describe('Zen Ripple core logic', () => {
     const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 3, carryScore: 50 });
     expect(getLevelCursorSkin(3, RIPPLE_SKINS[0]).id).toBe('chai-uncle');
 
-    const chilli = NEGATIVE_DROP_ITEMS[1];
+    const chilli = NEGATIVE_DROP_ITEMS.find((n) => n.penalty === 10)!;
     state.items.push({
       uid: 999,
       template: chilli.template,
