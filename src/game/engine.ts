@@ -127,7 +127,7 @@ export interface GameState {
 }
 
 export function getLevelGoal(level: number): number {
-  return 140 + (level - 1) * 120;
+  return 320 + (level - 1) * 220;
 }
 
 export interface StepCallbacks {
@@ -251,7 +251,7 @@ export function createBoard(
       kind: 'collect_item',
       targetItemId: target.id,
       targetItemLabel: target.label,
-      targetCount: 5 + Math.min(5, Math.floor(level / 2)),
+      targetCount: 8 + Math.min(6, Math.floor(level / 2)),
       collectedCount: 0,
     };
   } else if (cycle === 2) {
@@ -271,7 +271,7 @@ export function createBoard(
       targetRadius: TIER_RADII[1],
       tier: 1,
       xp: 0,
-      xpToNext: 8,
+      xpToNext: 12,
       magnetUntil: 0,
       levelPulse: 0,
       mouthOpen: 0,
@@ -290,14 +290,14 @@ export function createBoard(
     level,
     levelTargetScore: carryScore + getLevelGoal(level),
     levelGoal,
-    timeLeft: 25 + Math.min(15, (level - 1) * 2),
+    timeLeft: 22 + Math.min(10, (level - 1) * 2),
     timeUp: false,
     doubleRateUntil: 0,
     hearts: 3,
     maxHearts: 3,
     outOfChances: false,
     avoidLabel: AVOID_HAZARD_TEMPLATE.label,
-    spawnTimer: 0.18,
+    spawnTimer: 0.45,
     nextUid: uid,
     hurtTimer: 0,
     memeBubbleTimer: 0,
@@ -338,9 +338,9 @@ export function boostRippleSize(state: GameState, onLevelUp?: (tier: 1 | 2 | 3) 
   const { ripple } = state;
   if (ripple.tier < 3) {
     ripple.tier = (ripple.tier + 1) as 1 | 2 | 3;
-    ripple.targetRadius = TIER_RADII[ripple.tier];
+    ripple.targetRadius = Math.max(ripple.targetRadius, TIER_RADII[ripple.tier]);
     ripple.xp = 0;
-    ripple.xpToNext = ripple.tier === 2 ? 10 : 999;
+    ripple.xpToNext = ripple.tier === 2 ? 18 : 999;
     ripple.levelPulse = 1;
     onLevelUp?.(ripple.tier);
   } else {
@@ -387,25 +387,29 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
     }
 
     const doubleActive = state.doubleRateUntil > now;
+    const isRush = state.timeLeft <= 10;
     state.spawnTimer -= clampedDt;
     if (state.spawnTimer <= 0) {
-      const fallSpeed = (135 + Math.min(240, state.level * 28 + state.score * 0.25)) * (doubleActive ? 1.5 : 1);
-      const baseInterval = Math.max(0.22, 0.54 - state.level * 0.035);
+      const fallSpeed =
+        (95 + Math.min(180, state.level * 22 + state.score * 0.14)) *
+        (isRush ? 1.25 : 1) *
+        (doubleActive ? 1.5 : 1);
+      const baseInterval = Math.max(0.28, 0.85 - state.level * 0.05) * (isRush ? 0.72 : 1);
       const spawnInterval = doubleActive ? baseInterval / 1.5 : baseInterval;
-      state.spawnTimer = spawnInterval * (0.75 + Math.random() * 0.45);
+      state.spawnTimer = spawnInterval * (0.8 + Math.random() * 0.4);
 
       const eligibleFoods = state.themeItems.filter(
         (t) => t.tier <= ripple.tier || canCollectBySize(t.radius, ripple.radius)
       );
       const pool = eligibleFoods.length > 0 ? eligibleFoods : state.themeItems;
 
-      // Structured wave drops: 25% chance of a 2-3 item cluster wave, 18% chance of a -5/-10 negative item
-      const isCluster = Math.random() < 0.28;
-      const count = isCluster ? (Math.random() < 0.5 ? 2 : 3) : 1;
+      // Slower/calmer early drops, ramping up clusters & negative deductors during Rush Time
+      const isCluster = Math.random() < (isRush ? 0.34 : 0.12);
+      const count = isCluster ? (Math.random() < 0.6 ? 2 : 3) : 1;
       const baseX = 56 + Math.random() * Math.max(40, state.width - 112);
 
       for (let c = 0; c < count; c++) {
-        const isNegative = !isCluster && Math.random() < 0.2;
+        const isNegative = !isCluster && Math.random() < (isRush ? 0.32 : 0.15);
         const negPick = NEGATIVE_DROP_ITEMS[Math.floor(Math.random() * NEGATIVE_DROP_ITEMS.length)];
         const targetMatch =
           state.levelGoal.kind === 'collect_item' && Math.random() < 0.45
@@ -468,6 +472,17 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
       item.rotation += clampedDt * 1.4;
       if (item.x < 24 || item.x > state.width - 24) item.vx *= -1;
       if (item.y > state.height + 40) {
+        // Rush-time pressure: missing good food in the last 10s deducts -3 pts
+        if (state.timeLeft <= 10 && !item.penalty && !item.isHazard && state.score > 0) {
+          state.score = Math.max(0, state.score - 3);
+          state.floatingTexts.push({
+            x: item.x,
+            y: state.height - 24,
+            text: '-3',
+            color: '#f97316',
+            alpha: 0.9,
+          });
+        }
         state.items.splice(i, 1);
         continue;
       }
@@ -640,8 +655,8 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
   }
 
   ripple.xp += 1;
-  // Grow smoothly on every single bite so the cursor visibly enlarges
-  ripple.targetRadius = Math.min(86, ripple.targetRadius + 1.8);
+  // Grow slowly and steadily on each bite
+  ripple.targetRadius = Math.min(86, ripple.targetRadius + 0.7);
   if (ripple.tier < 3 && ripple.xp >= ripple.xpToNext) {
     boostRippleSize(state, cb.onLevelUp);
   }

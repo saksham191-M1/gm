@@ -93,9 +93,9 @@ export function App() {
     completed: false,
     score: 0,
     level: 1,
-    levelTargetScore: 140,
+    levelTargetScore: 320,
     levelGoal: { kind: 'score' },
-    timeLeft: 25,
+    timeLeft: 22,
     timeUp: false,
   });
 
@@ -534,7 +534,7 @@ export function App() {
                 }`}
               >
                 <Clock className="w-3.5 h-3.5" />
-                {hud.timeLeft}s
+                {hud.timeLeft}s{hud.timeLeft <= 10 ? ' RUSH!' : ''}
               </span>
             </>
           ) : (

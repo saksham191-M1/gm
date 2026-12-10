@@ -113,9 +113,9 @@ describe('Zen Ripple core logic', () => {
   });
 
   it('handles Feast Level timer pressure, extra time, and 2x rate boost', () => {
-    const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 2, carryScore: 140 });
+    const state = createBoard(DIORAMA_THEMES[0], 'arcade', 800, 600, { level: 2, carryScore: 320 });
     expect(state.level).toBe(2);
-    expect(state.levelTargetScore).toBe(400);
+    expect(state.levelTargetScore).toBe(860);
 
     state.timeLeft = 0.01;
     stepGame(state, 0.05, 1000, {
