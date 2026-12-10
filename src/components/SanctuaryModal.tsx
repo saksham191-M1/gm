@@ -415,18 +415,20 @@ export function SanctuaryModal({
                         Watch Ad (+1 Credential)
                       </button>
                     )}
-                    <button
-                      onClick={onInstantBuyZenPass}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 transition"
-                    >
-                      <Sparkles className="w-4 h-4 text-amber-500" />
-                      Remove Ads (₹49 / $1.99)
-                    </button>
+                    {import.meta.env.VITE_ENABLE_REAL_BILLING === 'true' && (
+                      <button
+                        onClick={onInstantBuyZenPass}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 border border-slate-200 hover:bg-slate-50 transition"
+                      >
+                        <Sparkles className="w-4 h-4 text-amber-500" />
+                        Remove Ads (₹49 / $1.99)
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
-              {!progress.starterPackOwned && (
+              {import.meta.env.VITE_ENABLE_REAL_BILLING === 'true' && !progress.starterPackOwned && (
                 <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                   <div>
                     <h4 className="font-semibold text-sm text-slate-900">Starter Pack Bundle</h4>
@@ -449,7 +451,15 @@ export function SanctuaryModal({
                   <strong className="text-slate-800">Privacy &amp; Data Notice:</strong> Your game
                   progress, streaks, and sound preferences are saved locally on your device. Rewarded
                   and interstitial ads are only loaded when a real platform SDK is active and consent
-                  is provided.
+                  is provided.{' '}
+                  <a
+                    href="/privacy.html"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-teal-700 underline hover:text-teal-800"
+                  >
+                    Read Privacy Policy
+                  </a>
                 </div>
               </div>
             </div>

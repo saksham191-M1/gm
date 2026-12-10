@@ -67,9 +67,16 @@ export const AD_DESCRIPTIONS: Record<AdPlacement, Omit<AdRequest, 'placement'>> 
 };
 
 interface PlatformWindow extends Window {
+  adsbygoogle?: unknown[] & { requestNonPersonalizedAds?: number };
+  adConfig?: (opts: {
+    preloadAdBreaks?: 'on' | 'auto';
+    sound?: 'on' | 'off';
+    onReady?: () => void;
+  }) => void;
   adBreak?: (opts: {
-    type: 'reward' | 'next';
+    type: 'reward' | 'next' | 'start' | 'pause' | 'browse';
     name: string;
+    beforeAd?: () => void;
     beforeReward?: (showAdFn: () => void) => void;
     adViewed?: () => void;
     adDismissed?: () => void;
@@ -94,6 +101,55 @@ interface PlatformWindow extends Window {
       };
     };
   };
+}
+
+let h5AdsBootstrapped = false;
+
+/**
+ * Loads Google AdSense H5 Games Ads (adBreak/adConfig) when VITE_ADSENSE_CLIENT_ID
+ * is configured, and applies the player's consent preference.
+ */
+export function initAdSdk(consentGranted: boolean | null): void {
+  if (typeof window === 'undefined') return;
+  const w = window as PlatformWindow;
+
+  w.adsbygoogle = w.adsbygoogle || [];
+  w.adsbygoogle.requestNonPersonalizedAds = consentGranted === true ? 0 : 1;
+
+  const clientId = import.meta.env.VITE_ADSENSE_CLIENT_ID?.trim();
+  if (!clientId || h5AdsBootstrapped) return;
+  h5AdsBootstrapped = true;
+
+  if (typeof w.adBreak !== 'function') {
+    w.adBreak = (o) => {
+      w.adsbygoogle?.push(o);
+    };
+    w.adConfig = (o) => {
+      w.adsbygoogle?.push(o);
+    };
+  }
+
+  const existingScript = document.querySelector('script[data-zen-h5-ads="true"]');
+  if (!existingScript) {
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(clientId)}`;
+    script.crossOrigin = 'anonymous';
+    script.dataset.zenH5Ads = 'true';
+    if (import.meta.env.VITE_H5_ADS_TEST_MODE === 'true') {
+      script.setAttribute('data-adbreak-test', 'on');
+    }
+    document.head.appendChild(script);
+  }
+
+  w.adConfig?.({ preloadAdBreaks: 'on', sound: 'on' });
+}
+
+export function updateAdConsent(consentGranted: boolean): void {
+  if (typeof window === 'undefined') return;
+  const w = window as PlatformWindow;
+  w.adsbygoogle = w.adsbygoogle || [];
+  w.adsbygoogle.requestNonPersonalizedAds = consentGranted ? 0 : 1;
 }
 
 export function detectAdProvider(): AdProviderName {
