@@ -93,9 +93,9 @@ export function App() {
     completed: false,
     score: 0,
     level: 1,
-    levelTargetScore: 320,
+    levelTargetScore: 250,
     levelGoal: { kind: 'score' },
-    timeLeft: 22,
+    timeLeft: 20,
     timeUp: false,
   });
 

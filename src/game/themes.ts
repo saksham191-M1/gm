@@ -204,6 +204,19 @@ export const NEGATIVE_DROP_ITEMS: Array<{ template: ItemTemplate; penalty: numbe
     },
   },
   {
+    penalty: 8,
+    template: {
+      id: 'spoiled-ladoo',
+      label: 'Spoiled Sweet (-8)',
+      tier: 1,
+      radius: 16,
+      color: '#65a30d',
+      accent: '#bef264',
+      material: 'soft',
+      shape: 'ladoo',
+    },
+  },
+  {
     penalty: 10,
     template: {
       id: 'fiery-chilli',

@@ -127,7 +127,7 @@ export interface GameState {
 }
 
 export function getLevelGoal(level: number): number {
-  return 320 + (level - 1) * 220;
+  return 250 + (level - 1) * 180;
 }
 
 export interface StepCallbacks {
@@ -251,7 +251,7 @@ export function createBoard(
       kind: 'collect_item',
       targetItemId: target.id,
       targetItemLabel: target.label,
-      targetCount: 8 + Math.min(6, Math.floor(level / 2)),
+      targetCount: 10 + Math.min(4, Math.floor(level / 2)),
       collectedCount: 0,
     };
   } else if (cycle === 2) {
@@ -271,7 +271,7 @@ export function createBoard(
       targetRadius: TIER_RADII[1],
       tier: 1,
       xp: 0,
-      xpToNext: 12,
+      xpToNext: 16,
       magnetUntil: 0,
       levelPulse: 0,
       mouthOpen: 0,
@@ -290,7 +290,7 @@ export function createBoard(
     level,
     levelTargetScore: carryScore + getLevelGoal(level),
     levelGoal,
-    timeLeft: 22 + Math.min(10, (level - 1) * 2),
+    timeLeft: 20 + Math.min(8, (level - 1) * 2),
     timeUp: false,
     doubleRateUntil: 0,
     hearts: 3,
@@ -340,7 +340,7 @@ export function boostRippleSize(state: GameState, onLevelUp?: (tier: 1 | 2 | 3) 
     ripple.tier = (ripple.tier + 1) as 1 | 2 | 3;
     ripple.targetRadius = Math.max(ripple.targetRadius, TIER_RADII[ripple.tier]);
     ripple.xp = 0;
-    ripple.xpToNext = ripple.tier === 2 ? 18 : 999;
+    ripple.xpToNext = ripple.tier === 2 ? 24 : 999;
     ripple.levelPulse = 1;
     onLevelUp?.(ripple.tier);
   } else {
@@ -409,10 +409,12 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
       const baseX = 56 + Math.random() * Math.max(40, state.width - 112);
 
       for (let c = 0; c < count; c++) {
-        const isNegative = !isCluster && Math.random() < (isRush ? 0.32 : 0.15);
+        const isNegative = isCluster
+          ? c === count - 1 && Math.random() < 0.25
+          : Math.random() < (isRush ? 0.32 : 0.16);
         const negPick = NEGATIVE_DROP_ITEMS[Math.floor(Math.random() * NEGATIVE_DROP_ITEMS.length)];
         const targetMatch =
-          state.levelGoal.kind === 'collect_item' && Math.random() < 0.45
+          state.levelGoal.kind === 'collect_item' && Math.random() < 0.32
             ? state.themeItems.find((t) => t.id === state.levelGoal.targetItemId)
             : undefined;
         const tpl = isNegative
@@ -467,7 +469,8 @@ export function stepGame(state: GameState, dt: number, now: number, cb: StepCall
     }
 
     if (state.mode === 'arcade') {
-      item.x += item.vx * clampedDt;
+      item.vy += 40 * clampedDt; // Realistic gravity acceleration
+      item.x += (item.vx + Math.sin(now * 0.003 + item.uid) * 14) * clampedDt;
       item.y += item.vy * clampedDt;
       item.rotation += clampedDt * 1.4;
       if (item.x < 24 || item.x > state.width - 24) item.vx *= -1;
@@ -631,7 +634,7 @@ function finalizeCollect(state: GameState, item: BoardItem, cb: StepCallbacks): 
   if (state.mode === 'arcade') {
     const prevBucket = Math.floor(state.score / 100);
     const mult = state.doubleRateUntil > performance.now() ? 1.5 : 1;
-    const pts = Math.round(10 * item.template.tier * mult);
+    const pts = Math.round(5 * item.template.tier * mult);
     state.score += pts;
     state.floatingTexts.push({
       x: ripple.x + (Math.random() - 0.5) * 20,
@@ -719,7 +722,11 @@ export function renderGameScene(
   const sorted = [...state.items].sort((a, b) => a.y - b.y);
   for (const item of sorted) {
     const isLockedBySize = !canCollectBySize(item.template.radius, state.ripple.radius);
-    drawFoodItem(ctx, item, isLockedBySize, time);
+    const depthScale =
+      state.mode === 'arcade'
+        ? 0.86 + Math.min(1, Math.max(0, item.y / Math.max(1, state.height))) * 0.2
+        : 1;
+    drawFoodItem(ctx, item, isLockedBySize, time, depthScale);
   }
 
   // Draw character cursor on top if selected
@@ -1142,15 +1149,40 @@ function drawFoodItem(
   ctx: CanvasRenderingContext2D,
   item: BoardItem,
   lockedBySize: boolean,
-  time: number
+  time: number,
+  depthScale = 1
 ): void {
   const { template, x, y, scale, rotation, wobble } = item;
-  const r = template.radius * scale;
+  const r = template.radius * scale * depthScale;
   if (r <= 1) return;
 
   ctx.save();
   const wobbleOffset = wobble > 0 ? Math.sin(time * 36) * wobble * 3 : 0;
   ctx.translate(x + wobbleOffset, y);
+
+  // Subtle rising steam wisps on hot dishes
+  if (
+    !item.penalty &&
+    (template.shape === 'biryani' ||
+      template.shape === 'samosa' ||
+      template.shape === 'dosa' ||
+      template.shape === 'teacup' ||
+      template.shape === 'momo')
+  ) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    for (let s = -1; s <= 1; s += 2) {
+      const sy = -r * 0.9 - ((time * 18 + s * 6) % 10);
+      ctx.beginPath();
+      ctx.moveTo(s * r * 0.28, sy);
+      ctx.quadraticCurveTo(s * r * 0.1, sy - 5, s * r * 0.32, sy - 10);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   ctx.rotate(rotation);
 
   // 2.5D shadow
@@ -1180,6 +1212,19 @@ function drawFoodItem(
       ctx.fill();
       ctx.fillStyle = '#16a34a';
       ctx.fillRect(r * 0.72, -r * 0.3, r * 0.25, r * 0.2);
+    } else if (item.penalty === 8) {
+      // Spoiled Sweet Lookalike (-8)
+      ctx.fillStyle = '#65a30d';
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#bef264';
+      for (let k = 0; k < 4; k++) {
+        const a = k * 1.6;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * r * 0.42, Math.sin(a) * r * 0.42, r * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else {
       // Burnt Toast (-5)
       ctx.fillStyle = '#3f3f46';
