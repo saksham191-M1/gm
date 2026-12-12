@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port=3005 --host=0.0.0.0",
     "build": "vite build",
+    "build:crazygames": "vite build --mode crazygames",
     "preview": "vite preview",
     "lint": "tsc --noEmit",
     "test": "vitest run"

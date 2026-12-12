@@ -154,6 +154,9 @@ export function updateAdConsent(consentGranted: boolean): void {
 
 export function detectAdProvider(): AdProviderName {
   if (typeof window === 'undefined') return 'none';
+  if (import.meta.env.VITE_HIDE_ADS === 'true' || import.meta.env.MODE === 'crazygames') {
+    return 'none';
+  }
   const w = window as PlatformWindow;
   if (typeof w.adBreak === 'function') return 'h5-ads';
   if (w.PokiSDK) return 'poki';

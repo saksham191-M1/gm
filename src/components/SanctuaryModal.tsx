@@ -82,7 +82,9 @@ export function SanctuaryModal({
             { id: 'daily', label: canClaimToday ? 'Daily & Missions •' : 'Daily & Missions' },
             { id: 'themes', label: 'Dioramas' },
             { id: 'skins', label: 'Cursors & Skins' },
-            { id: 'zenpass', label: 'Zen Pass & Shop' },
+            ...(adAvailable || import.meta.env.VITE_ENABLE_REAL_BILLING === 'true'
+              ? [{ id: 'zenpass', label: 'Zen Pass & Shop' }]
+              : []),
             { id: 'journal', label: `Journal (${progress.discoveredItems.length}/${allItems.length})` },
           ].map((t) => (
             <button
@@ -453,7 +455,7 @@ export function SanctuaryModal({
                   and interstitial ads are only loaded when a real platform SDK is active and consent
                   is provided.{' '}
                   <a
-                    href="/privacy.html"
+                    href="./privacy.html"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="font-semibold text-teal-700 underline hover:text-teal-800"

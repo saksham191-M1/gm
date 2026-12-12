@@ -229,15 +229,18 @@ export function App() {
     return () => window.removeEventListener('resize', handleResize);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Keyboard support (WASD / Arrows)
+  // Keyboard support (WASD / Arrows) + iOS audio resume on touchend
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => keysRef.current.add(e.key.toLowerCase());
     const onKeyUp = (e: KeyboardEvent) => keysRef.current.delete(e.key.toLowerCase());
+    const onTouchEnd = () => asmrEngine.unlock();
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('touchend', onTouchEnd);
     };
   }, []);
 
@@ -619,17 +622,19 @@ export function App() {
             {progress.dewdrops}
           </button>
 
-          <button
-            onClick={() => setSanctuaryTab('zenpass')}
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold shadow-md border transition ${
-              zenPassActive
-                ? 'bg-emerald-600 text-white border-emerald-500'
-                : 'bg-white/75 backdrop-blur-md text-amber-700 border-white/80 hover:bg-white'
-            }`}
-          >
-            <Crown className="w-3.5 h-3.5" />
-            {zenPassActive ? 'Zen Pass Active' : 'Free Zen Pass'}
-          </button>
+          {(adAvailable || import.meta.env.VITE_ENABLE_REAL_BILLING === 'true') && (
+            <button
+              onClick={() => setSanctuaryTab('zenpass')}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold shadow-md border transition ${
+                zenPassActive
+                  ? 'bg-emerald-600 text-white border-emerald-500'
+                  : 'bg-white/75 backdrop-blur-md text-amber-700 border-white/80 hover:bg-white'
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5" />
+              {zenPassActive ? 'Zen Pass Active' : 'Free Zen Pass'}
+            </button>
+          )}
 
           <button
             onClick={() => setSanctuaryTab('themes')}
@@ -968,44 +973,30 @@ export function App() {
         />
       )}
 
-      {/* Privacy & Ad Consent Banner (First Visit) */}
+      {/* Small Non-Blocking Privacy Notice (First Visit) */}
       {progress.adConsentGiven === null && (
-        <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 w-[min(92vw,440px)] rounded-2xl bg-white/95 backdrop-blur-xl p-4 shadow-xl border border-slate-200 text-xs text-slate-600">
-          <p className="font-semibold text-slate-900">Privacy &amp; Game Preferences</p>
-          <p className="mt-1">
-            We save your progress locally and use optional ads when enabled. Accept to continue with
-            standard ad preferences.{' '}
+        <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-full bg-white/90 backdrop-blur-md px-4 py-2 shadow-lg border border-slate-200 text-[11px] text-slate-600 max-w-[92vw]">
+          <span className="truncate">
+            Progress is saved locally.{' '}
             <a
-              href="/privacy.html"
+              href="./privacy.html"
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-teal-700 underline hover:text-teal-800"
             >
               Privacy Policy
             </a>
-          </p>
-          <div className="mt-3 flex justify-end gap-2">
-            <button
-              onClick={() => {
-                updateAdConsent(false);
-                updateAnalyticsConsent(false);
-                setProgress((p) => ({ ...p, adConsentGiven: false }));
-              }}
-              className="rounded-xl bg-slate-100 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-200"
-            >
-              Essential Only
-            </button>
-            <button
-              onClick={() => {
-                updateAdConsent(true);
-                updateAnalyticsConsent(true);
-                setProgress((p) => ({ ...p, adConsentGiven: true }));
-              }}
-              className="rounded-xl bg-teal-600 px-3.5 py-1.5 font-semibold text-white hover:bg-teal-700"
-            >
-              Accept
-            </button>
-          </div>
+          </span>
+          <button
+            onClick={() => {
+              updateAdConsent(true);
+              updateAnalyticsConsent(true);
+              setProgress((p) => ({ ...p, adConsentGiven: true }));
+            }}
+            className="shrink-0 rounded-full bg-teal-600 px-3 py-1 font-semibold text-white hover:bg-teal-700"
+          >
+            OK
+          </button>
         </div>
       )}
 
